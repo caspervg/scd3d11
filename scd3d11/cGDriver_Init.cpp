@@ -396,6 +396,10 @@ namespace nSCD3D11 {
 		renderTargetViewSrgb.Reset();
 		renderTargetView.Reset();
 		backBufferTexture.Reset();
+		snapshotStaging.Reset();
+		snapshotStagingWidth = snapshotStagingHeight = 0;
+		// Pending tickets die with the device: EndCopy then fails on them.
+		for (AsyncSnapshot &snapshot: asyncSnapshots) snapshot = AsyncSnapshot{};
 		swapChainBuffer.Reset();
 		sceneDepth = SceneDepthPipeline{};
 		liveShadows = LiveShadowPipeline{};
@@ -404,6 +408,7 @@ namespace nSCD3D11 {
 		liveShadowWorldCasters.clear();
 		liveShadowWorldCastersValid = false;
 		blit = BlitPipeline{};
+		viewportClear = ViewportClearPipeline{};
 		++textureViewsGeneration;
 		if (preserveResources) {
 			for (auto &entry: textures) {

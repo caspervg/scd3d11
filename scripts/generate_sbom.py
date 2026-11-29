@@ -125,8 +125,15 @@ def main():
     output_directory = Path(sys.argv[3])
 
     repository = os.environ.get("GITHUB_REPOSITORY", "caspervg/scd3d11")
-    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    serial = uuid.uuid4()
+    # The attested build hands the commit time in SOURCE_DATE_EPOCH, so rebuilding a commit writes
+    # the same SBOM. Unset (local runs) keeps the current time and a random serial.
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch:
+        timestamp = datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        serial = uuid.uuid5(uuid.NAMESPACE_URL, f"https://github.com/{repository}/sbom/{version}/{timestamp}")
+    else:
+        timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        serial = uuid.uuid4()
 
     def submodule(name, path, repository, license, description):
         url = f"https://github.com/{repository}"
