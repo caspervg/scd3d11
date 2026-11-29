@@ -41,9 +41,17 @@ the first space, silently loads the wrong plugin folder, and falls back to its b
 To check that it is active, start the game and open `SCD3D11.log` in the `Logs` folder next to the plugins folder
 (normally `Documents\SimCity 4\Logs\SCD3D11.log`). Its `adapter:` line names the GPU in use.
 
-Each release is built by GitHub Actions and has a signed build attestation. To check a download with the
-[GitHub CLI](https://cli.github.com): `gh attestation verify SCD3D11-<version>.zip --repo caspervg/scd3d11`. The
-same command works on `SCD3D11.dll`.
+Each release is built by GitHub Actions, and the archive, `SCD3D11.dll` and the debug symbols beside it all carry a
+signed build attestation. To check a download with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify SCD3D11-<version>.zip --repo caspervg/scd3d11 --deny-self-hosted-runners
+```
+
+The same command works on `SCD3D11.dll` — the file that sits in your plugins folder — and on `SCD3D11.pdb`. The
+command names the workflow that produced the file: it is the shared, reviewed [attested build workflow](https://github.com/memo33/sc4-dll-actions)
+that our [CI](.github/workflows/cmake.yml) calls, pinned to an exact commit there. If the workflow it reports is not
+that one, do not install the download.
 
 ## Uninstalling
 

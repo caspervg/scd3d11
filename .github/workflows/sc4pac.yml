@@ -1,0 +1,32 @@
+name: sc4pac
+
+# The release a tag produces is a draft: publishing it is a deliberate act, after checking the
+# attestation. So the channel update cannot run on tag push - run it here once the release is out,
+# and after the STEX upload, which the channel's url-check wants. Prereleases are left alone by the
+# action itself.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to point the channel at, for example v1.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # Points the sc4pac package at that release on a branch of caspervg/simtropolis-channel, and links
+  # to a prefilled pull request in the job summary.
+  sc4pac:
+    runs-on: ubuntu-latest
+    environment: sc4pac
+    concurrency: sc4pac-caspervg-scd3d11
+    steps:
+    - uses: caspervg/sc4pac-release-action@af95bc5692cab0a3b32e50aac5b82eb8249ffca9 # v1.0.0
+      with:
+        channel: sebamarynissen/simtropolis-channel
+        asset-id: caspervg-scd3d11
+        asset-name: SCD3D11-${{ inputs.tag }}.zip
+        tag: ${{ inputs.tag }}
+        token: ${{ secrets.SC4PAC_FORK_TOKEN }}
