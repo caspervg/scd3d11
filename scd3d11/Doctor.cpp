@@ -10,6 +10,8 @@
 
 #include "Doctor.h"
 
+#include "OptionsApi.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -178,19 +180,37 @@ namespace nSCD3D11::Doctor {
 			uint32_t const driverClass = environment.activeDriverClass;
 			std::string name = environment.activeDriverModule.empty() ? std::string("another driver")
 			                                                          : FileName(environment.activeDriverModule);
-			std::string reason = "Another plugin may have picked a different driver.";
 			if (environment.activeDriverBuiltIn) {
 				name = driverClass == kSoftware ? "SC4's own software driver"
 				       : driverClass == kOpenGL ? "SC4's own OpenGL driver"
 				       : driverClass == kDirectX ? "SC4's own DirectX driver" : "a driver inside SimCity 4.exe";
+			}
+			// SC4 Options API asks SC4 for the renderer chosen in its Graphic Options window at every start, so
+			// another one drawing is the player's choice. For Legacy Hardware it fills the DirectX slot with
+			// SC4's own DirectX driver, which would otherwise read as SCD3D11 failing to start.
+			OptionsAPIRenderer const chosen = environment.chosenRenderer;
+			if (chosen != OptionsAPIRenderer::None && chosen != OptionsAPIRenderer::DirectX11) {
+				findings.push_back({Severity::Note, Format("SimCity 4 is drawing with %s, as %s is the renderer "
+				                                           "chosen in SC4 Options API.", name.c_str(),
+				                                           OptionsApi::RendererName(chosen))});
+				return;
+			}
+			// With DirectX 11 chosen, SC4 Options API asks for SCD3D11 again at every start, so -d:DirectX
+			// would change nothing.
+			char const *const tryAgain = chosen == OptionsAPIRenderer::DirectX11
+				                             ? "SC4 Options API asks for it again at the next start."
+				                             : "Start once with -d:DirectX to try again.";
+			std::string reason = "Another plugin may have picked a different driver.";
+			if (environment.activeDriverBuiltIn) {
 				std::string const &failure = environment.startFailure;
 				if (driverClass == kSoftware) {
-					reason = "SC4 is set to software rendering, which it also switches to after a hardware driver "
-					         "fails once. Start once with -d:DirectX to go back.";
+					reason = Format("SC4 is set to software rendering, which it also switches to after a hardware driver "
+					                "fails once. %s", chosen == OptionsAPIRenderer::DirectX11
+						                                  ? tryAgain : "Start once with -d:DirectX to go back.");
 					if (environment.softwareRetryFailed || !failure.empty()) {
-						reason = Format("SCD3D11 could not start%s.%s%s Start once with -d:DirectX to try again.",
+						reason = Format("SCD3D11 could not start%s.%s%s %s",
 						                environment.softwareRetryFailed ? " last time" : "", failure.empty() ? "" : " ",
-						                failure.c_str());
+						                failure.c_str(), tryAgain);
 					}
 				} else if (driverClass == kDirectX) {
 					reason = failure.empty() ? "SCD3D11 could not start Direct3D 11. The lines above in this log say why."
@@ -438,6 +458,8 @@ namespace nSCD3D11::Doctor {
 				{"sc4renderservices.dll", "SC4RenderServices", "0.8.1", "which SC4PlopAndPaint v0.12 and SC4TerrainExtensions v0.2 need"},
 			};
 			for (Minimum const &minimum : kMinimums) {
+				// SC4 Options API leaves SC4GraphicsOptions out, so its version no longer matters.
+				if (environment.optionsApi && std::string_view(minimum.file) == "sc4graphicsoptions.dll") continue;
 				Module const *const module = FindModule(environment, minimum.file);
 				if (module == nullptr || module->version.empty() || !OlderThan(module->version, minimum.version)) continue;
 				findings.push_back({Severity::Warning, Format("%s %s is older than v%s, %s. Update it.", minimum.name,
@@ -473,9 +495,13 @@ namespace nSCD3D11::Doctor {
 
 			for (char const *rival : {"scvk.dll", "scgl.dll"}) {
 				if (FindModule(environment, rival) != nullptr) {
+					// Both take SC4's OpenGL slot, which SC4 Options API starts for its Vulkan renderer.
 					findings.push_back({Severity::Note, Format(
-						"%s is installed too. SC4 uses it instead of SCD3D11 only with -d:OpenGL or Driver=OpenGL in "
-						"SC4GraphicsOptions.ini.", rival)});
+						environment.optionsApi
+							? "%s is installed too. SC4 uses it instead of SCD3D11 only with -d:OpenGL or the Vulkan "
+							  "renderer chosen in SC4 Options API."
+							: "%s is installed too. SC4 uses it instead of SCD3D11 only with -d:OpenGL or Driver=OpenGL "
+							  "in SC4GraphicsOptions.ini.", rival)});
 				}
 			}
 			if (FindModule(environment, "sc4_painter.dll") != nullptr) {
@@ -816,7 +842,7 @@ namespace nSCD3D11::Doctor {
 
 	bool IsWatched(std::string const &path) {
 		static constexpr char const *kWatched[] = {
-			"scd3d11.dll", "sc4graphicsoptions.dll", "sc4cpuoptions.dll", "sc4renderservices.dll", "sc4_painter.dll",
+			"scd3d11.dll", "sc4graphicsoptions.dll", "sc4optionsapi.dll", "sc4cpuoptions.dll", "sc4renderservices.dll", "sc4_painter.dll",
 			"memo.3dcamera.dll", "sc4-moderncamera.dll", "sc4moderncamera.dll", "memo.thumbnail-fix.dll",
 			"sc4disablefpslimits.dll", "scvk.dll", "scgl.dll", "sc4fullscreen32bit.dll", "sc4singlecpu.dll",
 			"sc4cpupriority.dll", "sc4plopandpaint.dll", "sc4advancedlotplop.dll", "sc4terrainextensions.dll",
