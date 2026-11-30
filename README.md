@@ -104,6 +104,10 @@ Cheats, typed in SC4's cheat box (Ctrl+X):
 SCD3D11 implements SC4's native windowed and exclusive-fullscreen modes. Add `-Borderless` (or scvk's `-b` or
 `-FullscreenMode:Borderless`) to get a monitor-sized borderless window instead. It needs no `-f`, and wins over `-w`.
 
+With SC4 Options API installed, its Graphic Options window picks fullscreen, borderless or windowed, and `Borderless`
+stands aside. A new screen size or window mode chosen there takes effect at once, without a restart. A window too large
+for the screen with its frame waits for the next start, where SC4 makes it full screen.
+
 On systems with both an integrated and a discrete GPU, SCD3D11 renders on the high-performance GPU. Set `GPU=default`
 to use the adapter Windows picks instead. The doctor's `GPUs in this machine:` line in `SCD3D11.log` numbers every GPU
 and marks the one in use. `GPU=2` picks the second one.

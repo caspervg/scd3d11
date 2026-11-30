@@ -11,6 +11,7 @@
 #include "cGDriver.h"
 #include "Diagnostics.h"
 #include "Doctor.h"
+#include "OptionsApi.h"
 #include "SCD3D11Service.h"
 #include "Settings.h"
 #include "ThumbnailFocusGuard.h"
@@ -301,7 +302,13 @@ namespace nSCD3D11 {
 
 		initialized = true;
 		Log(LogCategory::Initialization, "initialized with %d display modes", videoModeCount);
-		if (Settings::Get().borderless) {
+		// SC4 Options API asks SC4 for the window mode chosen in its Graphic Options window itself, and SetVideoMode
+		// takes Borderless from it, so SCD3D11.ini's Borderless stands aside.
+		if (OptionsApi::Installed()) {
+			if (Settings::Get().borderless) {
+				Log(LogCategory::Initialization, "borderless: SC4 Options API is installed, so its window mode is used");
+			}
+		} else if (Settings::Get().borderless) {
 			// Borderless needs no -f, so switch SC4 to full screen before it picks its screen mode.
 			cIGZGraphicSystemPtr graphics;
 			if (graphics && !graphics->IsFullScreenMode()) {
