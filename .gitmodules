@@ -13,3 +13,6 @@
 [submodule "vendor/wil"]
 	path = vendor/wil
 	url = https://github.com/microsoft/wil.git
+[submodule "vendor/sc4-options-api"]
+	path = vendor/sc4-options-api
+	url = https://github.com/aspctt/sc4-options-api.git

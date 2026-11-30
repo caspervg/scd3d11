@@ -160,6 +160,65 @@ int main() {
 		assert(Has(Diagnose(environment), Severity::Problem, "SCD3D11 could not start Direct3D 11"));
 	}
 	{
+		// SC4 Options API asks SC4 for the renderer chosen in its Graphic Options window, so another one is
+		// the player's choice: a note, not SC4's problem dialog.
+		Environment environment = Clean();
+		environment.driverIsSCD3D11 = false;
+		environment.optionsApi = true;
+		environment.activeDriverModule = "C:\\SC4\\Apps\\SimCity 4.exe";
+		environment.activeDriverBuiltIn = true;
+		environment.activeDriverClass = 0x7ACA35C6;
+		environment.chosenRenderer = OptionsAPIRenderer::Software;
+		auto findings = Diagnose(environment);
+		assert(Has(findings, Severity::Note, "drawing with SC4's own software driver, as Software is the renderer chosen in SC4 Options API."));
+		assert(!Has(findings, Severity::Problem, "drawing with"));
+
+		// Legacy Hardware is SC4's own DirectX driver in the DirectX slot, not SCD3D11 failing to start.
+		environment.activeDriverClass = 0xBADB6906;
+		environment.chosenRenderer = OptionsAPIRenderer::LegacyHardware;
+		findings = Diagnose(environment);
+		assert(Has(findings, Severity::Note, "SC4's own DirectX driver, as Legacy Hardware is the renderer chosen"));
+		assert(!Has(findings, Severity::Problem, "could not start"));
+
+		environment.activeDriverBuiltIn = false;
+		environment.activeDriverModule = "C:\\SC4\\Plugins\\scvk.dll";
+		environment.activeDriverClass = 0xC4554841;
+		environment.chosenRenderer = OptionsAPIRenderer::Vulkan;
+		findings = Diagnose(environment);
+		assert(Has(findings, Severity::Note, "drawing with scvk.dll, as Vulkan is the renderer chosen"));
+		assert(!Has(findings, Severity::Note, "To use SCD3D11"));
+
+		// DirectX 11 is chosen and SCD3D11 failed: the plugin asks for it again, so -d:DirectX is no help.
+		environment.activeDriverModule = "C:\\SC4\\Apps\\SimCity 4.exe";
+		environment.activeDriverBuiltIn = true;
+		environment.activeDriverClass = 0x7ACA35C6;
+		environment.chosenRenderer = OptionsAPIRenderer::DirectX11;
+		environment.startFailure = "Direct3D 11 did not start (error 0x887A0001).";
+		findings = Diagnose(environment);
+		assert(Has(findings, Severity::Problem, "Direct3D 11 did not start (error 0x887A0001). SC4 Options API asks for it again"));
+		assert(!Has(findings, Severity::Problem, "-d:DirectX"));
+
+		// A -d switch makes the plugin ask for nothing, and the switch is the reason again.
+		environment.chosenRenderer = OptionsAPIRenderer::None;
+		environment.startFailure.clear();
+		environment.arguments = {"-d:Software"};
+		assert(Has(Diagnose(environment), Severity::Problem, "-d:Software picks it. Remove that switch."));
+	}
+	{
+		// With SC4 Options API, SC4GraphicsOptions is left out, so its version is not checked and the rivals
+		// are named by the plugin's renderer choice.
+		Environment environment = Clean();
+		environment.optionsApi = true;
+		environment.modules = {Module{"C:\\SC4\\Plugins\\SC4GraphicsOptions.dll", "SC4GraphicsOptions", "1.4.0.0"},
+		                       Module{"C:\\SC4\\Plugins\\scvk.dll", "scvk", "0.8.0.0"}};
+		auto const findings = Diagnose(environment);
+		assert(!Has(findings, Severity::Warning, "SC4GraphicsOptions v1.4.0 is older"));
+		assert(Has(findings, Severity::Note, "scvk.dll is installed too. SC4 uses it instead of SCD3D11 only with -d:OpenGL "
+		                                     "or the Vulkan renderer chosen in SC4 Options API."));
+		environment.optionsApi = false;
+		assert(Has(Diagnose(environment), Severity::Warning, "SC4GraphicsOptions v1.4.0 is older"));
+	}
+	{
 		// Mistyped and leftover switches.
 		Environment environment = Clean();
 		environment.arguments = {"-UserDir:C:\\My", "Games\\SC4\\", "-LiveShadow", "-VSync=off", "-NativeShadowMasks",

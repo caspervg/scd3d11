@@ -35,6 +35,11 @@ SC4 changes to its software driver after a hardware driver fails one time, and s
 you installed SCD3D11, SCD3D11 changes it back on the next start. If SCD3D11 itself cannot start, it tells you why
 and SC4 stays in software mode. Start one time with `-d:DirectX` to try again.
 
+With [SC4 Options API](https://github.com/aspctt/sc4-options-api) installed, the renderer is chosen in its Graphic
+Options window, and SC4 asks for it at every start. DirectX 11 there is SCD3D11. Any other choice, Software and Legacy
+Hardware included, is left as it is, and after a failed start SCD3D11 is tried again at the next one. SC4 Options API
+also leaves SC4GraphicsOptions out, so the doctor no longer reads `SC4GraphicsOptions.ini` then.
+
 If you keep plugins outside `Documents\SimCity 4`, pass `-UserDir:` and **quote it**. SC4 splits an unquoted value at
 the first space, silently loads the wrong plugin folder, and falls back to its built-in DirectX driver.
 
