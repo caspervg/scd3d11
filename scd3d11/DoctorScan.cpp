@@ -13,6 +13,7 @@
 #include "Diagnostics.h"
 #include "GameVersion.h"
 #include "LiveShadowHooks.h"
+#include "OptionsApi.h"
 #include "Settings.h"
 #include "ShadowRegistry.h"
 
@@ -478,7 +479,10 @@ namespace nSCD3D11::Doctor {
 				}
 				RegCloseKey(key);
 			}
-			environment.graphicsOptions = ReadGraphicsOptions();
+			environment.optionsApi = OptionsApi::Installed();
+			environment.chosenRenderer = OptionsApi::ChosenRenderer();
+			// SC4 Options API takes SC4GraphicsOptions' hook away as it loads, so that INI changes nothing.
+			if (!environment.optionsApi) environment.graphicsOptions = ReadGraphicsOptions();
 
 			environment.displayModes = DisplayModes();
 			environment.screenModeWarning = gScreenModeWarning;
@@ -712,8 +716,16 @@ namespace nSCD3D11::Doctor {
 		// With the marker, the next start stays in software mode and the doctor gives this reason.
 		std::ofstream(LogDirectory() / kSoftwareMarker) << text;
 		if (!Settings::Get().doctorDialog) return;
-		std::string const message = gStartFailure + "\n\nSimCity 4 will use its software driver. To try SCD3D11 "
-		                                           "again, start the game once with -d:DirectX.";
+		// SC4 Options API asks for the chosen renderer at every start, so SC4 does not stay on its software
+		// driver. Its Graphic Options window is where another renderer is chosen, and a -d switch starts
+		// the game without its choice.
+		std::string const message =
+			gStartFailure + (OptionsApi::ChosenRenderer() == OptionsAPIRenderer::DirectX11
+				                 ? "\n\nSC4 Options API asks for SCD3D11 again at the next start. To use another "
+				                   "renderer, start the game once with -d:Software and choose it in the Graphic "
+				                   "Options window."
+				                 : "\n\nSimCity 4 will use its software driver. To try SCD3D11 again, start the "
+				                   "game once with -d:DirectX.");
 		MessageBoxA(nullptr, message.c_str(), "SCD3D11", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
 	}
 
@@ -723,14 +735,23 @@ namespace nSCD3D11::Doctor {
 		SC4Preferences *const preferences = app ? app->GetPreferences() : nullptr;
 		// SC4's saved choice: 0 is software, 1 is hardware (read at 0x0044CE40).
 		if (preferences == nullptr || preferences->videoPreferences.driverType != 0) return;
+		// SC4 Options API asks SC4 for the renderer chosen in its Graphic Options window at every start, so
+		// software is the player's choice there. Switching it back would also undo Legacy Hardware.
+		OptionsAPIRenderer const chosen = OptionsApi::ChosenRenderer();
+		if (chosen != OptionsAPIRenderer::None) {
+			Log(LogCategory::Doctor, "SC4 Options API asked for %s, so SC4 stays in software mode",
+			    OptionsApi::RendererName(chosen));
+			return;
+		}
 		// A -d switch or SC4GraphicsOptions picks the driver, so software can be the player's choice.
+		// SC4 Options API leaves SC4GraphicsOptions out, so its INI picks nothing then.
 		cIGZFrameWork *const framework = RZGetFrameWork();
 		cIGZCmdLine *const commandLine = framework != nullptr ? framework->CommandLine() : nullptr;
 		for (uint32_t index = 1; commandLine != nullptr && index < commandLine->argc(); ++index) {
 			char const *const argument = commandLine->argv(static_cast<int32_t>(index));
 			if (argument != nullptr && _strnicmp(argument, "-d:", 3) == 0) return;
 		}
-		if (auto const options = ReadGraphicsOptions()) {
+		if (auto const options = OptionsApi::Installed() ? std::nullopt : ReadGraphicsOptions()) {
 			auto const driver = options->find("driver");
 			if (driver != options->end() && !driver->second.empty()) return;
 		}
@@ -789,9 +810,12 @@ namespace nSCD3D11::Doctor {
 			forced = true;
 		}
 
-		// A size from -r or SC4GraphicsOptions is the player's choice. Without one, SC4 uses the size it
-		// saved last time, 1024x768 at first, where the screen's own size is what a player expects.
-		bool sizeGiven = GetModuleHandleW(L"SC4GraphicsOptions.dll") != nullptr;
+		// A size from -r, SC4GraphicsOptions or SC4 Options API is the player's choice. Without one, SC4 uses
+		// the size it saved last time, 1024x768 at first, where the screen's own size is what a player
+		// expects. SC4 Options API's Graphic Options window saves the size in SC4's own preferences, and it
+		// starts a first game at the screen's size itself.
+		bool const optionsApi = OptionsApi::Installed();
+		bool sizeGiven = optionsApi || GetModuleHandleW(L"SC4GraphicsOptions.dll") != nullptr;
 		cIGZFrameWork *const framework = RZGetFrameWork();
 		cIGZCmdLine *const commandLine = framework != nullptr ? framework->CommandLine() : nullptr;
 		for (uint32_t index = 1; commandLine != nullptr && index < commandLine->argc(); ++index) {
@@ -831,8 +855,9 @@ namespace nSCD3D11::Doctor {
 		if (changed) sprintf_s(result, "the game runs full screen at %ux%u", wanted.width, wanted.height);
 		else sprintf_s(result, "the picture is stretched to fit the screen");
 		char text[512];
-		sprintf_s(text, "%s, so %s. To pick another size, use -r with -CustomResolution:enabled, or "
-		          "SC4GraphicsOptions.ini. Your screen offers %s.", what, result, LargestSizes(modes).c_str());
+		sprintf_s(text, "%s, so %s. To pick another size, use %s. Your screen offers %s.", what, result,
+		          optionsApi ? "the Graphic Options window" : "-r with -CustomResolution:enabled, or SC4GraphicsOptions.ini",
+		          LargestSizes(modes).c_str());
 		Log(LogCategory::Doctor, "%ux%u is not offered: %s", requested.width, requested.height, result);
 		gScreenModeWarning = text;
 	}

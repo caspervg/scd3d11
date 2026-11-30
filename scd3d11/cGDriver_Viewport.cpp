@@ -14,6 +14,7 @@
 #include "D3D11Conversions.h"
 #include "Diagnostics.h"
 #include "Doctor.h"
+#include "OptionsApi.h"
 #include "SCD3D11Service.h"
 #include "Settings.h"
 #include "ShadowRegistry.h"
@@ -25,6 +26,7 @@
 
 #include <dxgi1_5.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <intrin.h>
@@ -42,8 +44,23 @@ namespace nSCD3D11 {
 		// game window by that prefix and the GDriverClass one to make it borderless.
 		char const *kWindowName = "GDriverWindow--Direct3D11";
 
-		bool BorderlessFullscreenRequested() {
-			return Settings::Get().borderless;
+		// Whether SC4's window goes without a frame over the main monitor. SC4 Options API's window mode
+		// decides when it is installed, in place of Borderless in SCD3D11.ini: for Borderless it asks SC4 for
+		// a window at the monitor's size, and its Windowed answer only comes with a windowed mode.
+		bool BorderlessFullscreenRequested(sGDMode const &mode) {
+			if (std::optional<OptionsAPIWindowMode> const chosen = OptionsApi::WindowMode()) {
+				return *chosen == OptionsAPIWindowMode::Borderless;
+			}
+			return mode.isFullscreen && Settings::Get().borderless;
+		}
+
+		RECT PrimaryMonitorWorkArea() {
+			MONITORINFO monitorInfo{sizeof(monitorInfo)};
+			HMONITOR const monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+			if (monitor != nullptr && GetMonitorInfoA(monitor, &monitorInfo)) return monitorInfo.rcWork;
+			RECT area{};
+			SystemParametersInfoA(SPI_GETWORKAREA, 0, &area, 0);
+			return area;
 		}
 
 		// SC4's own DX7 driver posts these after it restores a lost device. The first makes the game
@@ -367,17 +384,17 @@ namespace nSCD3D11 {
 		}
 
 		sGDMode const mode = videoModes[newModeIndex];
+		bool const borderless = BorderlessFullscreenRequested(mode);
 		// A size the monitor cannot switch to is stretched in a borderless window instead.
-		bool const scaled = mode.isFullscreen && !BorderlessFullscreenRequested() &&
-		                    !DisplayOffers(mode.width, mode.height);
+		bool const scaled = mode.isFullscreen && !borderless && !DisplayOffers(mode.width, mode.height);
 		if (scaled) {
 			Log(LogCategory::SwapChain, "the screen has no %ux%u mode, stretching it in a borderless window",
 			    mode.width, mode.height);
 		}
-		PresentationMode const requestedPresentationMode = !mode.isFullscreen
-			                                                   ? PresentationMode::Windowed
-			                                                   : BorderlessFullscreenRequested() || scaled
-			                                                     ? PresentationMode::BorderlessFullscreen
+		PresentationMode const requestedPresentationMode = borderless || scaled
+			                                                   ? PresentationMode::BorderlessFullscreen
+			                                                   : !mode.isFullscreen
+			                                                     ? PresentationMode::Windowed
 			                                                     : PresentationMode::ExclusiveFullscreen;
 
 		DestroyD3D11Context(recoveringDevice);
@@ -656,6 +673,246 @@ namespace nSCD3D11 {
 		SetLastError(DriverError::OK);
 	}
 
+	int32_t cGDriver::FindVideoMode(uint32_t width, uint32_t height, bool fullscreen) const {
+		for (int32_t index = 0; index < videoModeCount; ++index) {
+			sGDMode const &mode = videoModes[static_cast<size_t>(index)];
+			if (mode.width == width && mode.height == height && mode.isFullscreen == fullscreen) return index;
+		}
+		return -1;
+	}
+
+	uint32_t cGDriver::GetVersion() {
+		return OPTIONS_API_SCREEN_VERSION;
+	}
+
+	// SC4 Options API calls this between frames on the game's thread, with a size from the mode list, once the
+	// player accepts a new screen size or window mode in its Graphic Options window. When it returns true, the
+	// plugin lays SC4's interface out again at the new size. The device, its resources and the window stay.
+	bool cGDriver::ApplyScreen(uint32_t width, uint32_t height, OptionsAPIWindowMode mode) {
+		auto const name = [](PresentationMode presentation) {
+			return presentation == PresentationMode::Windowed ? "a window"
+			       : presentation == PresentationMode::BorderlessFullscreen ? "borderless" : "exclusive fullscreen";
+		};
+		HWND const window = static_cast<HWND>(windowHandle);
+		if (!IsDeviceReady() || window == nullptr || deviceLost || recoveringDevice) {
+			Log(LogCategory::SwapChain, "screen change to %ux%u: no device yet, so it waits for the next start", width,
+			    height);
+			return false;
+		}
+		// A plugin that took the window's messages over can hold the window in place, as SC4 Options API 0.1.1
+		// does after a borderless start, and would undo the move.
+		if (GetWindowLongPtrA(window, GWLP_WNDPROC) != reinterpret_cast<LONG_PTR>(&DriverWindowProcedure)) {
+			Log(LogCategory::SwapChain, "screen change to %ux%u: another plugin handles the window's messages, so it "
+			    "waits for the next start", width, height);
+			return false;
+		}
+		bool const fullscreen = mode != OptionsAPIWindowMode::Windowed;
+		int32_t const modeIndex = FindVideoMode(width, height, fullscreen);
+		if (modeIndex < 0 || (mode != OptionsAPIWindowMode::Fullscreen && mode != OptionsAPIWindowMode::Borderless &&
+		                      mode != OptionsAPIWindowMode::Windowed)) {
+			Log(LogCategory::SwapChain, "screen change to %ux%u: not a mode SCD3D11 lists", width, height);
+			return false;
+		}
+
+		// As in SetVideoMode, a full-screen size the monitor cannot switch to is stretched in a borderless window.
+		PresentationMode const target = mode == OptionsAPIWindowMode::Windowed ? PresentationMode::Windowed
+		                                : mode == OptionsAPIWindowMode::Borderless || !DisplayOffers(width, height)
+		                                  ? PresentationMode::BorderlessFullscreen
+		                                  : PresentationMode::ExclusiveFullscreen;
+		PresentationMode const previous = presentationMode;
+		uint32_t const previousWidth = static_cast<uint32_t>(windowWidth);
+		uint32_t const previousHeight = static_cast<uint32_t>(windowHeight);
+		WINDOWPLACEMENT placement{sizeof(placement)};
+		GetWindowPlacement(window, &placement);
+
+		// Flush skips its frame meanwhile: the window's messages reach SC4 at once, and the back buffer is
+		// gone for a moment.
+		changingScreen = true;
+		bool const changed = ChangeScreen(target, width, height);
+		if (changed) {
+			currentVideoMode = modeIndex;
+			Log(LogCategory::SwapChain, "screen changed for SC4 Options API: %s at %ux%u, from %s at %ux%u",
+			    name(target), width, height, name(previous), previousWidth, previousHeight);
+		} else if (ChangeScreen(previous, previousWidth, previousHeight)) {
+			if (previous == PresentationMode::Windowed) SetWindowPlacement(window, &placement);
+			Log(LogCategory::SwapChain, "screen change to %s at %ux%u failed, kept %s at %ux%u", name(target), width,
+			    height, name(previous), previousWidth, previousHeight);
+		} else {
+			// Without a swap chain to go back to, Flush makes the device again, as after a device loss.
+			Log(LogCategory::SwapChain, "screen change to %s at %ux%u failed, and so did going back, recreating the "
+			    "device", name(target), width, height);
+			deviceLost = true;
+		}
+		changingScreen = false;
+		return changed;
+	}
+
+	bool cGDriver::ChangeScreen(PresentationMode mode, uint32_t width, uint32_t height) {
+		HWND const window = static_cast<HWND>(windowHandle);
+		if (!swapChain || !d3dContext || window == nullptr) return false;
+
+		// DXGI gives the display back first, so the window can be restyled.
+		if (presentationMode == PresentationMode::ExclusiveFullscreen) {
+			HRESULT const result = swapChain->SetFullscreenState(FALSE, nullptr);
+			if (FAILED(result)) LogHRESULT(LogCategory::SwapChain, "IDXGISwapChain::SetFullscreenState(windowed)", result);
+			lastFullscreenState = FALSE;
+		}
+		exclusiveFullscreenPending = false;
+
+		// The window as SetVideoMode makes it, centred in the work area when it has a frame.
+		bool const windowed = mode == PresentationMode::Windowed;
+		DWORD const style = windowed ? WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN
+		                             : WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+		DWORD const extendedStyle = windowed ? WS_EX_APPWINDOW | WS_EX_WINDOWEDGE : WS_EX_APPWINDOW;
+		RECT const monitor = PrimaryMonitorRectangle();
+		RECT bounds = mode == PresentationMode::BorderlessFullscreen
+			              ? monitor
+			              : RECT{monitor.left, monitor.top, monitor.left + static_cast<LONG>(width),
+			                     monitor.top + static_cast<LONG>(height)};
+		if (windowed) {
+			RECT frame{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
+			if (!AdjustWindowRectEx(&frame, style, FALSE, extendedStyle)) {
+				Log(LogCategory::Window, "AdjustWindowRectEx failed (Win32 error %lu)", ::GetLastError());
+				return false;
+			}
+			RECT const work = PrimaryMonitorWorkArea();
+			LONG const frameWidth = frame.right - frame.left;
+			LONG const frameHeight = frame.bottom - frame.top;
+			LONG const left = std::max(work.left, work.left + (work.right - work.left - frameWidth) / 2);
+			LONG const top = std::max(work.top, work.top + (work.bottom - work.top - frameHeight) / 2);
+			bounds = RECT{left, top, left + frameWidth, top + frameHeight};
+		}
+		// A maximised window keeps its maximised place through a move, so it is restored first. The move comes
+		// before the old back buffer goes, and its WM_SIZE tells SC4's canvas the new size.
+		if (IsZoomed(window)) ShowWindow(window, SW_RESTORE);
+		SetWindowLongPtrA(window, GWL_STYLE, static_cast<LONG_PTR>(style));
+		SetWindowLongPtrA(window, GWL_EXSTYLE, static_cast<LONG_PTR>(extendedStyle));
+		SetWindowPos(window, HWND_TOP, bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
+		             SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+		// Windows keeps a window's frame within the screen, so a window as large as the screen comes out shorter.
+		// SC4 would lay its interface out at the size asked for and keep its saved regions at it, which the
+		// smaller back buffer cannot take (DrawBufferRegion rejects them, and clouds over the region view lose
+		// their backing). The change fails, and ApplyScreen goes back, as scvk does.
+		RECT client{};
+		if (windowed && GetClientRect(window, &client) &&
+		    (client.right != static_cast<LONG>(width) || client.bottom != static_cast<LONG>(height))) {
+			Log(LogCategory::Window, "%p the window's drawing area came out %ldx%ld, not %ux%u: it does not fit on the "
+			    "screen", window, client.right, client.bottom, width, height);
+			return false;
+		}
+
+		// Let go of the back buffer and everything sized like it, every binding first, as a resize does.
+		d3dContext->ClearState();
+		InvalidateD3D11StateCache();
+		depthStencilView.Reset();
+		depthShaderView.Reset();
+		stencilShaderView.Reset();
+		depthStencilTexture.Reset();
+		renderTargetViewSrgb.Reset();
+		renderTargetView.Reset();
+		backBufferTexture.Reset();
+		swapChainBuffer.Reset();
+
+		// The swap chain SetVideoMode would make for the mode: the flip model for a window or borderless unless
+		// FlipModel=off, and the legacy effect for exclusive fullscreen. A swap chain keeps its swap effect and
+		// its tearing flag, so a change of either takes a new one on the same device.
+		bool const flipModel = preferFlipModel && mode != PresentationMode::ExclusiveFullscreen;
+		bool const tearing = flipModel && Settings::Get().tearing && TearingSupported();
+		UINT flags = mode == PresentationMode::ExclusiveFullscreen ? DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH
+		             : tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+		DXGI_SWAP_CHAIN_DESC description{};
+		HRESULT result = swapChain->GetDesc(&description);
+		if (FAILED(result)) {
+			LogHRESULT(LogCategory::SwapChain, "IDXGISwapChain::GetDesc", result);
+			return false;
+		}
+		bool const keepsSwapChain = flipModel == (description.SwapEffect == DXGI_SWAP_EFFECT_FLIP_DISCARD) &&
+		                            ((description.Flags ^ flags) & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) == 0;
+		if (keepsSwapChain) {
+			result = swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, flags);
+			if (FAILED(result)) {
+				LogHRESULT(LogCategory::SwapChain, "IDXGISwapChain::ResizeBuffers", result);
+				NoteDeviceLoss(result);
+				return false;
+			}
+		} else {
+			Microsoft::WRL::ComPtr<IDXGIFactory> factory;
+			result = swapChain->GetParent(IID_PPV_ARGS(&factory));
+			if (FAILED(result)) {
+				LogHRESULT(LogCategory::SwapChain, "IDXGISwapChain::GetParent", result);
+				return false;
+			}
+			description.BufferDesc.Width = width;
+			description.BufferDesc.Height = height;
+			description.BufferDesc.RefreshRate = DXGI_RATIONAL{0, 0};
+			description.BufferCount = flipModel ? 2 : 1;
+			description.SwapEffect = flipModel ? DXGI_SWAP_EFFECT_FLIP_DISCARD : DXGI_SWAP_EFFECT_DISCARD;
+			description.Flags = flags;
+			description.Windowed = TRUE;
+			// A window has one flip model swap chain at a time, so the old one goes first. D3D11 frees it once the
+			// context has flushed what still refers to it.
+			swapChain.Reset();
+			d3dContext->Flush();
+			result = factory->CreateSwapChain(d3dDevice.Get(), &description, &swapChain);
+			if (FAILED(result) && flipModel) {
+				// FLIP_DISCARD needs Windows 10.
+				LogHRESULT(LogCategory::SwapChain, "flip model swap chain", result);
+				description.BufferCount = 1;
+				description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+				description.Flags = flags = 0;
+				result = factory->CreateSwapChain(d3dDevice.Get(), &description, &swapChain);
+			}
+			if (FAILED(result)) {
+				LogHRESULT(LogCategory::SwapChain, "IDXGIFactory::CreateSwapChain", result);
+				swapChain.Reset();
+				NoteDeviceLoss(result);
+				return false;
+			}
+			factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+			Log(LogCategory::SwapChain, "new %s swap chain for the screen change",
+			    description.SwapEffect == DXGI_SWAP_EFFECT_FLIP_DISCARD ? "flip model" : "legacy");
+		}
+
+		if (mode == PresentationMode::ExclusiveFullscreen) {
+			DXGI_MODE_DESC targetMode = description.BufferDesc;
+			targetMode.Width = width;
+			targetMode.Height = height;
+			targetMode.RefreshRate = DXGI_RATIONAL{0, 0};
+			result = swapChain->ResizeTarget(&targetMode);
+			if (SUCCEEDED(result)) result = swapChain->SetFullscreenState(TRUE, nullptr);
+			// Refused while another window is in front. Flush tries again once the game is, as after the start.
+			exclusiveFullscreenPending = result == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
+			if (exclusiveFullscreenPending) {
+				nextFullscreenAttempt = 0;
+				result = S_OK;
+			} else if (SUCCEEDED(result)) {
+				lastFullscreenState = TRUE;
+				result = swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, flags);
+			}
+			if (FAILED(result)) {
+				LogHRESULT(LogCategory::SwapChain, "enter exclusive fullscreen", result);
+				swapChain->SetFullscreenState(FALSE, nullptr);
+				lastFullscreenState = FALSE;
+				exclusiveFullscreenPending = false;
+				NoteDeviceLoss(result);
+				return false;
+			}
+		}
+
+		presentationMode = mode;
+		swapChainFlags = flags;
+		allowTearing = (flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0;
+		raiseWindowAfterPresent = mode == PresentationMode::BorderlessFullscreen;
+		presentationPaused = false;
+		lastPresentResult = S_OK;
+		result = CreateBackBufferTargets(width, height);
+		if (FAILED(result)) {
+			NoteDeviceLoss(result);
+			return false;
+		}
+		return true;
+	}
+
 	bool cGDriver::IsDeviceReady(void) {
 		return d3dDevice && d3dContext && swapChain && renderTargetView && depthStencilView;
 	}
@@ -671,7 +928,7 @@ namespace nSCD3D11 {
 
 	void cGDriver::FlushFrame(void) {
 		// The frame boundary is where a lost device is torn down and recreated, whichever call noticed it.
-		if (recoveringDevice) return;
+		if (recoveringDevice || changingScreen) return;
 		if (deviceLost || !IsDeviceReady()) {
 			NoteRenderPhase("Flush: device recovery");
 			RecoverFromDeviceLoss();
