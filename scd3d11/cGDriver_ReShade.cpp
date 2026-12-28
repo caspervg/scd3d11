@@ -103,16 +103,16 @@ float PSMain(float4 position : SV_POSITION) : SV_TARGET {
 			return reshade::api::resource_view{static_cast<uint64_t>(reinterpret_cast<uintptr_t>(view))};
 		}
 
-		// How far VirtualLOD moves prerendered models toward the camera at the view's zoom, in metres.
-		float VirtualLODShift(void *render) {
+		// How far BATDepthShift moves prerendered models toward the camera at the view's zoom, in metres.
+		float BatDepthShift(void *render) {
 			Settings::Values const &settings = Settings::Get();
-			if (!settings.virtualLOD) return 0.0f;
+			if (!settings.batDepthShift) return 0.0f;
 			auto *const camera = *reinterpret_cast<uint8_t **>(static_cast<uint8_t *>(render) + 0x8C);
 			if (camera == nullptr) return 0.0f;
 			// Zooms 5 and 6, counted from 0. They share their models and a camera pitch of 45 degrees, so
 			// a distance along the ground is sqrt(2) times as long along the view.
 			int32_t const zoom = *reinterpret_cast<int32_t const *>(camera + 0x108);
-			return zoom == 4 || zoom == 5 ? static_cast<float>(settings.virtualLODCm) * 0.01f * 1.41421356f : 0.0f;
+			return zoom == 4 || zoom == 5 ? static_cast<float>(settings.batDepthShiftCm) * 0.01f * 1.41421356f : 0.0f;
 		}
 
 		bool __fastcall DrawHook(void *self, void *edx) {
@@ -187,7 +187,7 @@ float PSMain(float4 position : SV_POSITION) : SV_TARGET {
 				if (gDriver != nullptr && static_cast<uint8_t *>(self)[0x65] != 0) gDriver->CountForcedStaticRedraw(forced);
 				static_cast<uint8_t *>(self)[0x65] = 0; // cSC43DRender::mbBackingStoreValid
 			}
-			if (gDriver != nullptr) gDriver->SetPaintedDepthShift(self != nullptr ? VirtualLODShift(self) : 0.0f);
+			if (gDriver != nullptr) gDriver->SetPaintedDepthShift(self != nullptr ? BatDepthShift(self) : 0.0f);
 			bool const drawn = gOriginalDraw(self, edx);
 			if (gDriver != nullptr) {
 				if (drawn) gDriver->RenderSceneEffects();

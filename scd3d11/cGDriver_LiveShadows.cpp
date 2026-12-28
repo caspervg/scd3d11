@@ -94,7 +94,7 @@ cbuffer ShadowConstants : register(b0) {
 	float4 projection1; // p[13], p[14], map texel, opacity
 	float4 uvBounds;    // registry casters: u min, v min, u max, v max
 	float4 viewport;    // composite: target viewport x, y, width, height
-	float4 tone;        // composite: shadow colour, w = how far VirtualLOD moved prerendered models
+	float4 tone;        // composite: shadow colour, w = how far BATDepthShift moved prerendered models
 	float4 sun;         // composite: direction light travels in view space, w = 1 / N.L of flat ground (0: all faces)
 	column_major float4x4 eyeToWorld; // composite: view space to world, for the terrain map
 	float4 terrainAxes; // composite: world xz to the map's along (xy) and across (zw) axes
@@ -192,7 +192,7 @@ float3 ViewPosition(int2 pixel, float depth) {
 	viewPosition.z = (depth * 2.0 - 1.0 - projection1.y) / projection0.z;
 	return viewPosition;
 }
-// The surface at a pixel, with a prerendered model back where it was before VirtualLOD.
+// The surface at a pixel, with a prerendered model back where it was before BATDepthShift.
 float3 ScenePosition(int2 pixel) {
 	float3 viewPosition = ViewPosition(pixel, sceneDepth.Load(int3(pixel, 0)));
 	if (tone.w != 0.0 && (sceneStencil.Load(int3(pixel, 0)).y & 0x80u) != 0u) viewPosition.z -= tone.w;

@@ -724,7 +724,7 @@ namespace nSCD3D11 {
 		bool drawConstantsDirty;
 		// Texture and lighting flag inputs the cached constants were built with.
 		uint32_t constantsFlagInputs;
-		// VirtualLOD: how far prerendered models move toward the camera in the depth test, in metres. Set
+		// BATDepthShift: how far prerendered models move toward the camera in the depth test, in metres. Set
 		// while the city view draws. The live shadow composite takes it back out of the pixels it marked.
 		float paintedDepthShift;
 		// The shift in the cached constants' projection.

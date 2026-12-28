@@ -1184,9 +1184,9 @@ namespace nSCD3D11 {
 			d.stencilShaderView.Reset();
 		}
 
-		// VirtualLOD moves draws of prerendered models toward the camera by a distance in metres, and no
+		// BATDepthShift moves draws of prerendered models toward the camera by a distance in metres, and no
 		// others.
-		void VirtualLODShiftsPaintedDepth() {
+		void BATDepthShiftMovesPaintedDepth() {
 			if (d.depthStencilFormat != DXGI_FORMAT_D24_UNORM_S8_UINT) return;
 			auto const depth = [&] {
 				std::vector<uint8_t> const texels = Read(d.depthStencilTexture.Get(), 0, 4);
@@ -1720,7 +1720,7 @@ namespace nSCD3D11 {
 			NonMipmapMinFiltersSampleOnlyTheBaseLevel();
 			BoundTextureViewsFollowTextureChanges();
 			MarksPaintedPixels();
-			VirtualLODShiftsPaintedDepth();
+			BATDepthShiftMovesPaintedDepth();
 			RecoversFromDeviceLoss();
 			GeometryCacheStaysBounded();
 			GeometryCacheTrimsWhenAddressSpaceRunsLow();
