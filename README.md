@@ -73,6 +73,8 @@ where it came from.
 | `FlipModel` | on | Windowed and borderless: present with the flip model. Off uses the legacy DISCARD swap chain |
 | `GPU` | `high-performance` | `default` uses the adapter Windows picks instead of the high-performance one. A number picks that GPU from the list in `SCD3D11.log` |
 | `ViewportCull` | on | Drop the draws of a scroll redraw that lie entirely outside its small scissored viewport |
+| `VirtualLOD` | off | Experimental. SC4 sorts a building by a simple box around it (its LOD), and the ground, lot textures and flat shadows can cut into the foot of the building. On sorts buildings and other prerendered models as if they stood a little closer to the camera, in the two closest zooms. It does not add pixels that an LOD cuts off, and it does not change how two such models overlap |
+| `VirtualLODCm` | 30 | With `VirtualLOD`, how much closer, in centimetres (1-50). Lower it if parts of a model below the ground show, or if a True3D prop close in front of a building disappears |
 | `LiveShadows` | off | Real cast shadows along SC4's own sun: buildings, trees, props and network pieces shade each other, slopes and walls, and hills shade the land behind them. Off by default because of the rendering cost. In a game, the `LiveShadows` cheat (Ctrl+X) pauses them to compare with SC4's own shadows, and resumes them |
 | `NetworkShadowMasks` | off | With `LiveShadows`, keep the flat FSH shadow masks of prebuilt network pieces (the NAM ships thousands). They are removed by default because those pieces already cast live, and the two would darken the same ground twice |
 | `ReShade` | on | Off leaves ReShade at its default behaviour (effects over the whole frame, UI included). See [ReShade](#reshade) |

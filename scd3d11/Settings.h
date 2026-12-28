@@ -51,6 +51,11 @@ namespace nSCD3D11::Settings {
 		bool flipModel = true;
 		GpuChoice gpu;
 		bool viewportCull = true;
+		// VirtualLOD=on: at the two closest zooms, depth-test prerendered models as if their LOD stood
+		// VirtualLODCm closer to the camera, so the ground cannot cut into them.
+		bool virtualLOD = false;
+		// VirtualLODCm=1-50: measured along the ground.
+		uint32_t virtualLODCm = 30;
 		// Depth16=on: round every depth onto a 16-bit grid before it is tested and written, as SC4's DirectX 7
 		// driver got a 16-bit depth buffer. SC4 layers the ground's overlays 1/65536 apart and relies on
 		// near-equal depths tying, so a finer buffer lets them z-fight. The stencil stays.

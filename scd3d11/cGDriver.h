@@ -31,6 +31,7 @@
 #include "D3D11Conversions.h"
 #include "FrameLimiter.h"
 #include "GeometryCache.h"
+#include "Settings.h"
 #include "sGDMode.h"
 #include "ViewportCull.h"
 #include "ext/cIGZGAsyncSnapshotExtension.h"
@@ -723,6 +724,11 @@ namespace nSCD3D11 {
 		bool drawConstantsDirty;
 		// Texture and lighting flag inputs the cached constants were built with.
 		uint32_t constantsFlagInputs;
+		// VirtualLOD: how far prerendered models move toward the camera in the depth test, in metres. Set
+		// while the city view draws. The live shadow composite takes it back out of the pixels it marked.
+		float paintedDepthShift;
+		// The shift in the cached constants' projection.
+		float constantsDepthShift;
 		std::vector<uint8_t> extensionVertexData;
 		uint32_t extensionVertexCursor;
 		uint32_t extensionVertexStart;
@@ -1030,6 +1036,8 @@ namespace nSCD3D11 {
 		HRESULT UpdateSceneDepth(void);
 
 		void CaptureShadowUniforms(void);
+		// Whether the next draw's texture and state are those of a prerendered model.
+		bool DrawsPaintedModel() const;
 		bool MatchesLiveShadowMesh(uint32_t firstVertex, uint32_t vertexCount);
 		void CaptureLiveShadowDraw(
 			uint32_t firstVertex, uint32_t vertexCount, std::vector<uint32_t> const &indices,
@@ -1060,6 +1068,12 @@ namespace nSCD3D11 {
 		// live: the LiveShadowRedrawCause bits. The caller invalidates SC4's
 		// backing store so the next draw is a clean full redraw.
 		uint32_t ConsumeLiveShadowCleanRedraw(void);
+		// Set by DrawHook around the city view's draws. Live shadows can only take the shift back out of
+		// pixels they can tell apart, which needs the stencil.
+		void SetPaintedDepthShift(float metres) {
+			paintedDepthShift = Settings::Get().liveShadows && !stencilShaderView ? 0.0f : metres;
+		}
+
 		// DrawStats: DrawHook invalidated the backing store for these causes.
 		void CountForcedStaticRedraw(uint32_t causes);
 

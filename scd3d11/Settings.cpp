@@ -98,6 +98,10 @@ namespace nSCD3D11::Settings {
 			return trace || value == "info";
 		}
 
+		bool ParseVirtualLODCm(std::string_view value, uint32_t &centimetres) {
+			return ParseNumber(value, 1, 50, centimetres);
+		}
+
 		bool ParseVertexCacheSegments(std::string_view value, uint32_t &segments) {
 			return ParseNumber(value, 1, 16, segments);
 		}
@@ -193,6 +197,8 @@ namespace nSCD3D11::Settings {
 		values.flipModel = Resolve(sources, "FlipModel", ParseFlag, values.flipModel);
 		values.gpu = Resolve(sources, "GPU", ParseGpu, values.gpu);
 		values.viewportCull = Resolve(sources, "ViewportCull", ParseFlag, values.viewportCull);
+		values.virtualLOD = Resolve(sources, "VirtualLOD", ParseFlag, values.virtualLOD);
+		values.virtualLODCm = Resolve(sources, "VirtualLODCm", ParseVirtualLODCm, values.virtualLODCm);
 		values.depth16 = Resolve(sources, "Depth16", ParseFlag, values.depth16);
 		values.reshade = Resolve(sources, "ReShade", ParseFlag, values.reshade);
 		values.drawStats = Resolve(sources, "DrawStats", ParseFlag, values.drawStats);
