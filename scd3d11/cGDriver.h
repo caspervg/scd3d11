@@ -28,6 +28,7 @@
 #include <wrl/client.h>
 #include <cRZUnknown.h>
 #include "cIGZGDriver.h"
+#include "BorderlessOutput.h"
 #include "D3D11Conversions.h"
 #include "FrameLimiter.h"
 #include "GeometryCache.h"
@@ -314,6 +315,7 @@ namespace nSCD3D11 {
 		Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3dContext;
 		Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain;
 		PresentationMode presentationMode;
+		BorderlessOutput borderlessOutput;
 		// Off with FlipModel=off.
 		bool preferFlipModel;
 		UINT swapChainFlags;

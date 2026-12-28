@@ -382,6 +382,7 @@ namespace nSCD3D11 {
 
 		DestroyD3D11Context(recoveringDevice);
 		presentationMode = requestedPresentationMode;
+		borderlessOutput.SetRenderSize(mode.width, mode.height);
 
 		bool const windowed = presentationMode == PresentationMode::Windowed;
 		RECT const monitorRectangle = PrimaryMonitorRectangle();
@@ -393,9 +394,7 @@ namespace nSCD3D11 {
 			                        ? WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN
 			                        : WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
 		DWORD const extendedStyle = windowed ? WS_EX_APPWINDOW | WS_EX_WINDOWEDGE : WS_EX_APPWINDOW;
-		RECT windowRectangle = presentationMode == PresentationMode::BorderlessFullscreen
-			                       ? monitorRectangle
-			                       : RECT{0, 0, static_cast<LONG>(mode.width), static_cast<LONG>(mode.height)};
+		RECT windowRectangle{0, 0, static_cast<LONG>(mode.width), static_cast<LONG>(mode.height)};
 		if (windowed && !AdjustWindowRectEx(&windowRectangle, style, FALSE, extendedStyle)) {
 			Log(LogCategory::Initialization, "AdjustWindowRectEx failed (Win32 error %lu)", ::GetLastError());
 			SetLastError(DriverError::CREATE_CONTEXT_FAIL);
@@ -444,6 +443,15 @@ namespace nSCD3D11 {
 			    windowY, windowRectangle.right - windowRectangle.left, windowRectangle.bottom - windowRectangle.top,
 			    static_cast<unsigned long>(style));
 		}
+		HWND const output = presentationMode == PresentationMode::BorderlessFullscreen
+			                    ? borderlessOutput.Create(window, monitorRectangle)
+			                    : window;
+		if (output == nullptr) {
+			Log(LogCategory::Window, "creating borderless output failed (Win32 error %lu)", ::GetLastError());
+			DestroyD3D11Context(recoveringDevice);
+			SetLastError(DriverError::CREATE_CONTEXT_FAIL);
+			return;
+		}
 		ThumbnailFocusGuard::Install(window);
 		lastPresentResult = S_OK;
 		lastFullscreenState = FALSE;
@@ -460,7 +468,7 @@ namespace nSCD3D11 {
 		// buffers never have to keep their contents. Exclusive fullscreen keeps the legacy effect.
 		bool const flipModel = preferFlipModel && presentationMode != PresentationMode::ExclusiveFullscreen;
 		swapChainDescription.BufferCount = flipModel ? 2 : 1;
-		swapChainDescription.OutputWindow = window;
+		swapChainDescription.OutputWindow = output;
 		swapChainDescription.Windowed = TRUE;
 		swapChainDescription.SwapEffect = flipModel ? DXGI_SWAP_EFFECT_FLIP_DISCARD : DXGI_SWAP_EFFECT_DISCARD;
 		allowTearing = flipModel && Settings::Get().tearing && TearingSupported();
@@ -546,7 +554,7 @@ namespace nSCD3D11 {
 		Microsoft::WRL::ComPtr<IDXGIFactory> factory;
 		if (SUCCEEDED(d3dDevice.As(&dxgiDevice)) && SUCCEEDED(dxgiDevice->GetAdapter(&adapter)) &&
 		    SUCCEEDED(adapter->GetParent(IID_PPV_ARGS(&factory)))) {
-			factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+			factory->MakeWindowAssociation(output, DXGI_MWA_NO_ALT_ENTER);
 		}
 		DXGI_ADAPTER_DESC adapterDescription{};
 		if (adapter && SUCCEEDED(adapter->GetDesc(&adapterDescription))) {
@@ -793,7 +801,8 @@ namespace nSCD3D11 {
 			raiseWindowAfterPresent = false;
 			HWND const window = static_cast<HWND>(windowHandle);
 			RECT const monitor = PrimaryMonitorRectangle();
-			BOOL const raised = SetWindowPos(window, HWND_TOP, monitor.left, monitor.top, monitor.right - monitor.left,
+			HWND const output = BorderlessOutput::Window(window);
+			BOOL const raised = SetWindowPos(output, HWND_TOP, monitor.left, monitor.top, monitor.right - monitor.left,
 			                                 monitor.bottom - monitor.top, SWP_SHOWWINDOW | SWP_NOACTIVATE);
 			BOOL const foreground = SetForegroundWindow(window);
 			Log(LogCategory::Window, "%p raised after first present (z-order %s, foreground %s)", window,
