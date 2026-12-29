@@ -190,6 +190,18 @@ namespace nSCD3D11::Doctor {
 			// SC4's own DirectX driver, which would otherwise read as SCD3D11 failing to start.
 			OptionsAPIRenderer const chosen = environment.chosenRenderer;
 			if (chosen != OptionsAPIRenderer::None && chosen != OptionsAPIRenderer::DirectX11) {
+				// SC4 falls back to another driver when the chosen one does not start.
+				bool const chosenDraws = chosen == OptionsAPIRenderer::Vulkan
+					                         ? !environment.activeDriverBuiltIn
+					                         : environment.activeDriverBuiltIn &&
+					                           driverClass == (chosen == OptionsAPIRenderer::Software ? kSoftware : kDirectX);
+				if (!chosenDraws) {
+					findings.push_back({Severity::Problem, Format(
+						"SimCity 4 is drawing with %s, but %s is the renderer chosen in SC4 Options API. It may not have "
+						"started. SC4 Options API asks for it again at the next start.", name.c_str(),
+						OptionsApi::RendererName(chosen))});
+					return;
+				}
 				findings.push_back({Severity::Note, Format("SimCity 4 is drawing with %s, as %s is the renderer "
 				                                           "chosen in SC4 Options API.", name.c_str(),
 				                                           OptionsApi::RendererName(chosen))});

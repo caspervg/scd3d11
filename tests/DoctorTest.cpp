@@ -188,6 +188,14 @@ int main() {
 		assert(Has(findings, Severity::Note, "drawing with scvk.dll, as Vulkan is the renderer chosen"));
 		assert(!Has(findings, Severity::Note, "To use SCD3D11"));
 
+		// Vulkan is chosen, but SC4 fell back to its software driver.
+		environment.activeDriverModule = "C:\\SC4\\Apps\\SimCity 4.exe";
+		environment.activeDriverBuiltIn = true;
+		environment.activeDriverClass = 0x7ACA35C6;
+		findings = Diagnose(environment);
+		assert(Has(findings, Severity::Problem, "SC4's own software driver, but Vulkan is the renderer chosen"));
+		assert(!Has(findings, Severity::Note, "drawing with"));
+
 		// DirectX 11 is chosen and SCD3D11 failed: the plugin asks for it again, so -d:DirectX is no help.
 		environment.activeDriverModule = "C:\\SC4\\Apps\\SimCity 4.exe";
 		environment.activeDriverBuiltIn = true;
