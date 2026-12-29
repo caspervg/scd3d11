@@ -52,10 +52,10 @@ gh attestation verify SCD3D11-<version>.zip --repo caspervg/scd3d11 --deny-self-
 ```
 
 The same command works on `SCD3D11.dll` — the file that sits in your plugins folder — and on `SCD3D11.pdb`. The
-command names the workflow that produced the file: `caspervg/scd3d11/.github/workflows/cmake.yml`. If the workflow it
-reports is not that one, do not install the download. [That workflow](.github/workflows/cmake.yml) builds the DLL with
-the shared [attested build workflow](https://github.com/memo33/sc4-dll-actions), pinned to an exact commit there, checks
-its attestation, and then signs the DLL.
+command names the workflow that produced the file: it is the shared, reviewed [attested build workflow](https://github.com/memo33/sc4-dll-actions)
+that our [CI](.github/workflows/cmake.yml) calls, pinned to an exact commit. For now that is a commit of
+[our fork](https://github.com/caspervg/sc4-dll-actions/tree/feat/certum-signing), which adds the Certum signature. If the workflow it reports is not
+that one, do not install the download.
 
 ## Uninstalling
 
