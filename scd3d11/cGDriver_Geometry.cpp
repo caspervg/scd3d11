@@ -818,17 +818,18 @@ float4 PSMain(PSInput input) : SV_TARGET
 			++frameStats.drawConstantUploads;
 		}
 
-		// Setters mark the groups of constants they change. The only other inputs are bound textures and
-		// whether the vertex format carries normals, which can change without a setter and are compared
-		// here instead. Only dirty groups are refreshed and compared with what was last uploaded.
+		// Setters mark the groups of constants they change. The only other inputs are bound textures,
+		// whether the vertex format carries normals, and BATDepthShift's shift. They can change without a
+		// setter and are compared here instead. Only dirty groups are refreshed and compared with what was
+		// last uploaded.
 		bool const fullRefresh = constantBufferCache.size() != sizeof(DriverConstants);
 		uint32_t dirty = fullRefresh ? CONSTANTS_ALL : constantsDirty;
 		if (flagInputs != constantsFlagInputs) dirty |= CONSTANTS_HEADER;
 		// Orthographic views tilted onto the ground only, not SC4's 2D camera. Draws without depth writes
 		// move too, or a second pass over a model would end up behind it.
 		float const *const projection = matrices[PROJECTION];
-		float const depthShift = paintedDepthShift != 0.0f && DrawsPaintedModel() && projection[11] == 0.0f &&
-		                         std::fabs(matrices[MODEL_VIEW][6]) > 0.001f ? paintedDepthShift : 0.0f;
+		bool const tiltedView = projection[11] == 0.0f && std::fabs(matrices[MODEL_VIEW][6]) > 0.001f;
+		float const depthShift = tiltedView && DrawsPaintedModel() ? paintedDepthShift : 0.0f;
 		if (depthShift != constantsDepthShift) dirty |= CONSTANTS_PROJECTION;
 		if (dirty != 0) {
 			++frameStats.stateRebuilds;

@@ -64,6 +64,10 @@ float PSMain(float4 position : SV_POSITION) : SV_TARGET {
 }
 )";
 
+		// cSC43DRender's cSC4CameraControl, and that camera's zoom, counted from 0.
+		constexpr ptrdiff_t kRenderCamera = 0x8C;
+		constexpr ptrdiff_t kCameraZoom = 0x108;
+
 		using DrawFunction = bool(__fastcall *)(void *self, void *edx);
 		// cSC43DRender::DrawViewportRectangle(rect, color, depthWrite, colorWrite), a thiscall.
 		using DrawViewportRectangleFunction = void(__fastcall *)(void *self, void *edx, void const *rect,
@@ -107,11 +111,11 @@ float PSMain(float4 position : SV_POSITION) : SV_TARGET {
 		float BatDepthShift(void *render) {
 			Settings::Values const &settings = Settings::Get();
 			if (!settings.batDepthShift) return 0.0f;
-			auto *const camera = *reinterpret_cast<uint8_t **>(static_cast<uint8_t *>(render) + 0x8C);
+			auto *const camera = *reinterpret_cast<uint8_t **>(static_cast<uint8_t *>(render) + kRenderCamera);
 			if (camera == nullptr) return 0.0f;
 			// Zooms 5 and 6, counted from 0. They share their models and a camera pitch of 45 degrees, so
 			// a distance along the ground is sqrt(2) times as long along the view.
-			int32_t const zoom = *reinterpret_cast<int32_t const *>(camera + 0x108);
+			int32_t const zoom = *reinterpret_cast<int32_t const *>(camera + kCameraZoom);
 			return zoom == 4 || zoom == 5 ? static_cast<float>(settings.batDepthShiftCm) * 0.01f * 1.41421356f : 0.0f;
 		}
 
@@ -142,10 +146,10 @@ float PSMain(float4 position : SV_POSITION) : SV_TARGET {
 				static uint32_t lastYaw = 0;
 				static uint32_t lastPitch = 0;
 				static bool haveCameraState = false;
-				auto *const camera = *reinterpret_cast<uint8_t **>(bytes + 0x8C);
+				auto *const camera = *reinterpret_cast<uint8_t **>(bytes + kRenderCamera);
 				bool cameraChanged = false;
 				if (camera != nullptr) {
-					int32_t const zoom = *reinterpret_cast<int32_t const *>(camera + 0x108);
+					int32_t const zoom = *reinterpret_cast<int32_t const *>(camera + kCameraZoom);
 					int32_t const rotation = *reinterpret_cast<int32_t const *>(camera + 0x10C);
 					// Compared as bits, so any change counts and NaN cannot hide one.
 					uint32_t const yaw = *reinterpret_cast<uint32_t const *>(camera + 0x118);
