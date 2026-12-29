@@ -41,6 +41,9 @@ the first space, silently loads the wrong plugin folder, and falls back to its b
 To check that it is active, start the game and open `SCD3D11.log` in the `Logs` folder next to the plugins folder
 (normally `Documents\SimCity 4\Logs\SCD3D11.log`). Its `adapter:` line names the GPU in use.
 
+`SCD3D11.dll` is signed with a Certum code signing certificate. Its Properties window in Windows shows the signer as
+"Open Source Developer Casper Van Gheluwe".
+
 Each release is built by GitHub Actions, and the archive, `SCD3D11.dll` and the debug symbols beside it all carry a
 signed build attestation. To check a download with the [GitHub CLI](https://cli.github.com):
 
@@ -49,9 +52,10 @@ gh attestation verify SCD3D11-<version>.zip --repo caspervg/scd3d11 --deny-self-
 ```
 
 The same command works on `SCD3D11.dll` — the file that sits in your plugins folder — and on `SCD3D11.pdb`. The
-command names the workflow that produced the file: it is the shared, reviewed [attested build workflow](https://github.com/memo33/sc4-dll-actions)
-that our [CI](.github/workflows/cmake.yml) calls, pinned to an exact commit there. If the workflow it reports is not
-that one, do not install the download.
+command names the workflow that produced the file: `caspervg/scd3d11/.github/workflows/cmake.yml`. If the workflow it
+reports is not that one, do not install the download. [That workflow](.github/workflows/cmake.yml) builds the DLL with
+the shared [attested build workflow](https://github.com/memo33/sc4-dll-actions), pinned to an exact commit there, checks
+its attestation, and then signs the DLL.
 
 ## Uninstalling
 

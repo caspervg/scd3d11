@@ -27,13 +27,11 @@ jobs:
           exit 1
         fi
 
-  # Both the build and its provenance attestation come from memo33/sc4-dll-actions, so what a player
-  # verifies against is one reviewed workflow instead of this file. See README "Verifying a download".
+  # memo33/sc4-dll-actions builds and attests the unsigned files, without access to the signing secrets.
+  # Signing changes the DLL, so the jobs below attest and publish the signed files.
   build:
     needs: validate-tag
-    # Fork commit carrying the release-assets pull request (branch feat/extra-artifacts); repin to
-    # memo33/sc4-dll-actions once it is merged upstream.
-    uses: caspervg/sc4-dll-actions/.github/workflows/attested-build.yaml@a45e710043d1e1c38ed4bf881a7c8b43492b1b32
+    uses: memo33/sc4-dll-actions/.github/workflows/attested-build.yaml@a2b19afc2acfaf78bc23191c019955022725e514 # v1
     with:
       # Pinned rather than windows-latest so a runner image change cannot silently switch toolsets.
       build-os: windows-2022
@@ -92,10 +90,174 @@ jobs:
       # Debug symbols go beside the archive, not inside it: they would grow the download from half a
       # megabyte to four. The attestation covers them either way.
       release-assets: build/Release/SCD3D11.pdb
-      prerelease: ${{ contains(github.ref_name, '-') }}
+      skip-deploy: true
     permissions:
+      # The called workflow declares this for its deploy job, so it must be granted although that job is skipped.
       contents: write
       # For the signed attestations.
       id-token: write
       attestations: write
       artifact-metadata: write
+
+  # The only job that reads the Certum secrets. They live in the release-signing environment.
+  sign:
+    needs: build
+    # The build has a skipped deploy job, and a skipped job can skip the jobs after it. Check the result instead.
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: windows-latest
+    environment: release-signing
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      sha256sums: ${{ steps.zip.outputs.sha256sums }}
+    env:
+      ARCHIVE: SCD3D11-${{ github.ref_name }}.zip
+
+    steps:
+    - name: Require a GitHub-hosted runner
+      if: runner.environment != 'github-hosted'
+      run: exit 1
+
+    - name: Download the unsigned archive
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        path: unsigned
+        artifact-ids: ${{ needs.build.outputs.artifact-id }}
+        skip-decompress: true
+        digest-mismatch: error
+
+    - name: Download the debug symbols
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        path: unsigned
+        artifact-ids: ${{ needs.build.outputs.release-assets-artifact-id }}
+        skip-decompress: true
+        digest-mismatch: error
+
+    - name: Extract and verify the unsigned files
+      id: unsigned
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir release
+        7z x -bd -y -odist "unsigned/$ARCHIVE"
+        7z x -bd -y -orelease "unsigned/${ARCHIVE%.zip}-assets.zip"
+        for file in "unsigned/$ARCHIVE" release/SCD3D11.pdb; do
+          gh attestation verify "$file" \
+            --repo "$GITHUB_REPOSITORY" \
+            --deny-self-hosted-runners \
+            --source-ref "$GITHUB_REF" \
+            --source-digest "$GITHUB_SHA" \
+            --signer-workflow memo33/sc4-dll-actions/.github/workflows/attested-build.yaml
+        done
+        echo "sha256=$(sha256sum dist/SCD3D11.dll | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+    - name: Sign SCD3D11.dll
+      uses: caspervg/certum-sign@f5416a5a2a722dc7418f5500a5a16d4253d31067 # v1.0.0
+      with:
+        files: dist/SCD3D11.dll
+        description: SCD3D11
+        certum-email: ${{ secrets.CERTUM_EMAIL }}
+        certum-otp: ${{ secrets.CERTUM_OTP }}
+        cert-sha1: 45BC245CAEF017B93544E528F1C28A5E14C5E891
+
+    # The SBOMs name the DLL by its hash, which the signature changed. The archive is made the way the
+    # attested build makes it: sorted entries, all with the commit's time.
+    - name: Update the SBOMs and create the signed archive
+      id: zip
+      shell: bash
+      env:
+        UNSIGNED_SHA256: ${{ steps.unsigned.outputs.sha256 }}
+      run: |
+        signed=$(sha256sum dist/SCD3D11.dll | cut -d' ' -f1)
+        for sbom in dist/SCD3D11.spdx.json dist/SCD3D11.cdx.json; do
+          sed -i "s/$UNSIGNED_SHA256/$signed/" "$sbom"
+          grep -q "$signed" "$sbom"
+        done
+        (
+          cd dist
+          find . -print0 | xargs -0r touch --reference=LICENSE
+          mapfile -d '' files < <(find . -mindepth 1 -print0 | LC_ALL=C sort -z)
+          7z a -tzip -mx=9 -mtc=off -mta=off -bd -y "../release/$ARCHIVE" "${files[@]}"
+        )
+        cd release
+        {
+          echo "sha256sums<<EOF"
+          sha256sum "$ARCHIVE" SCD3D11.pdb
+          echo EOF
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Upload the signed files
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: release
+        path: release
+        if-no-files-found: error
+        retention-days: 14
+
+  # Attests what players download, then puts it in a draft release.
+  publish:
+    needs: sign
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+
+    steps:
+    - name: Require a GitHub-hosted runner
+      if: runner.environment != 'github-hosted'
+      run: exit 1
+
+    - name: Download the signed files
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: release
+        path: release
+        digest-mismatch: error
+
+    - name: Check the signed files and extract the DLL
+      env:
+        SHA256SUMS: ${{ needs.sign.outputs.sha256sums }}
+      run: |
+        (cd release && printf '%s\n' "$SHA256SUMS" | tr -d '\r' | sha256sum --check --strict -)
+        unzip "release/SCD3D11-$GITHUB_REF_NAME.zip" SCD3D11.dll -d subjects
+
+    - name: Attest
+      id: attest
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: |
+          release/*
+          subjects/SCD3D11.dll
+
+    - name: Verify the attestation
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        for file in release/* subjects/SCD3D11.dll; do
+          gh attestation verify "$file" \
+            --repo "$GITHUB_REPOSITORY" \
+            --deny-self-hosted-runners \
+            --source-ref "$GITHUB_REF" \
+            --source-digest "$GITHUB_SHA" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/cmake.yml"
+        done
+
+    - name: Draft release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+        PRERELEASE: ${{ contains(github.ref_name, '-') }}
+      run: |
+        gh release create "$GITHUB_REF_NAME" release/* \
+          --repo "$GITHUB_REPOSITORY" \
+          --verify-tag \
+          --draft \
+          --prerelease="$PRERELEASE" \
+          --title "$GITHUB_REF_NAME" \
+          --notes "[Release attestation]($ATTESTATION_URL)."
