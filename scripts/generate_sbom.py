@@ -8,10 +8,11 @@ versions in the build environment that vcvars sets up.
 Both formats are written directly: the CycloneDX CLI's SPDX conversion drops the main package
 and relationships and produces invalid SPDX identifiers. CI validates both files.
 
-Usage: generate_sbom.py VERSION DLL_PATH OUTPUT_DIRECTORY
+The SBOMs leave out the hash of SCD3D11.dll, because the release build signs the DLL after they are written.
+
+Usage: generate_sbom.py VERSION OUTPUT_DIRECTORY
 """
 
-import hashlib
 import json
 import os
 import subprocess
@@ -82,8 +83,6 @@ def cyclonedx_component(package):
     if package.get("version"):
         component["version"] = package["version"]
     component["description"] = package["description"]
-    if package.get("sha256"):
-        component["hashes"] = [{"alg": "SHA-256", "content": package["sha256"]}]
     if package["license"] in PROPRIETARY_LICENSES:
         name, url, _ = PROPRIETARY_LICENSES[package["license"]]
         component["licenses"] = [{"license": {"name": name, "url": url}}]
@@ -105,8 +104,6 @@ def spdx_package(package):
     result["description"] = package["description"]
     result["downloadLocation"] = package["download_location"]
     result["filesAnalyzed"] = False
-    if package.get("sha256"):
-        result["checksums"] = [{"algorithm": "SHA256", "checksumValue": package["sha256"]}]
     result["licenseConcluded"] = "NOASSERTION"
     result["licenseDeclared"] = package["license"]
     result["copyrightText"] = "NOASSERTION"
@@ -118,11 +115,10 @@ def spdx_package(package):
 
 
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
     version = sys.argv[1].removeprefix("v")
-    dll_path = Path(sys.argv[2])
-    output_directory = Path(sys.argv[3])
+    output_directory = Path(sys.argv[2])
 
     repository = os.environ.get("GITHUB_REPOSITORY", "caspervg/scd3d11")
     # The attested build hands the commit time in SOURCE_DATE_EPOCH, so rebuilding a commit writes
@@ -159,7 +155,6 @@ def main():
         "purl": f"pkg:github/{repository}@v{version}",
         "vcs": f"https://github.com/{repository}",
         "download_location": f"git+https://github.com/{repository}.git@{git('rev-parse', 'HEAD')}",
-        "sha256": hashlib.sha256(dll_path.read_bytes()).hexdigest(),
     }
     dependencies = [
         submodule("reshade", "vendor/reshade", "crosire/reshade", "BSD-3-Clause",
@@ -170,6 +165,8 @@ def main():
         submodule("sc4-dll-utilities", "vendor/sc4-dll-utilities", "0xC0000054/sc4-dll-utilities",
                   "LGPL-2.1-or-later", "SimCity 4 DLL plugin utilities, without Logger.cpp"),
         submodule("wil", "vendor/wil", "microsoft/wil", "MIT", "Windows Implementation Library headers"),
+        submodule("sc4-options-api", "vendor/sc4-options-api", "aspctt/sc4-options-api", "LGPL-2.1-or-later",
+                  "SC4 Options API renderer contract headers (include/ only)"),
         *runtime_packages(),
     ]
     proprietary = sorted({package["license"] for package in dependencies} & PROPRIETARY_LICENSES.keys())

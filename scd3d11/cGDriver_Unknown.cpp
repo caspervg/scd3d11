@@ -53,6 +53,11 @@ namespace nSCD3D11
 			*ppvObj = static_cast<cIGZGAsyncSnapshotExtension*>(this);
 			break;
 
+		// SC4 Options API asks for it to change the screen while the game runs.
+		case GZIID_cIOptionsAPIScreenDriver:
+			*ppvObj = static_cast<cIOptionsAPIScreenDriver*>(this);
+			break;
+
 		default:
 			Log(LogCategory::Grid, "QueryInterface(0x%08X) -> unsupported", riid);
 			return false;

@@ -59,6 +59,13 @@ Copyright (C) 2026 Nicholas Hayes
 Licensed under the GNU Lesser General Public License, version 2.1 or later; see LICENSE.
 
 ================================================================================
+SC4 Options API headers - https://github.com/aspctt/sc4-options-api
+================================================================================
+
+Copyright (C) 2026 aspctt
+Licensed under the GNU Lesser General Public License, version 2.1 or later; see LICENSE.
+
+================================================================================
 Windows Implementation Library - https://github.com/microsoft/wil
 ================================================================================
 

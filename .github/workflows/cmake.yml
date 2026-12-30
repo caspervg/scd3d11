@@ -27,13 +27,13 @@ jobs:
           exit 1
         fi
 
-  # Both the build and its provenance attestation come from memo33/sc4-dll-actions, so what a player
+  # The build, the Certum signature and the provenance attestation come from sc4-dll-actions, so what a player
   # verifies against is one reviewed workflow instead of this file. See README "Verifying a download".
   build:
     needs: validate-tag
-    # Fork commit carrying the release-assets pull request (branch feat/extra-artifacts); repin to
+    # Fork commit that adds the Certum signature (branch feat/certum-signing); repin to
     # memo33/sc4-dll-actions once it is merged upstream.
-    uses: caspervg/sc4-dll-actions/.github/workflows/attested-build.yaml@a45e710043d1e1c38ed4bf881a7c8b43492b1b32
+    uses: caspervg/sc4-dll-actions/.github/workflows/attested-build.yaml@cc30b6b5d21c232c6d2279173fc5e4a4e6598188
     with:
       # Pinned rather than windows-latest so a runner image change cannot silently switch toolsets.
       build-os: windows-2022
@@ -71,7 +71,7 @@ jobs:
 
         # The SBOMs travel inside the release archive. Both are validated here because their components
         # are declared by hand in scripts/generate_sbom.py, not read from a package manager.
-        python scripts/generate_sbom.py "$tag" build/Release/SCD3D11.dll build/Release
+        python scripts/generate_sbom.py "$tag" build/Release
         python -m pip install --disable-pip-version-check -q spdx-tools "cyclonedx-python-lib[json-validation]"
         pyspdxtools -i build/Release/SCD3D11.spdx.json
         python - <<'PY'
@@ -93,6 +93,12 @@ jobs:
       # megabyte to four. The attestation covers them either way.
       release-assets: build/Release/SCD3D11.pdb
       prerelease: ${{ contains(github.ref_name, '-') }}
+      # Tagged builds sign SCD3D11.dll. The secrets live in this environment, which only the signing job can read.
+      certum-environment: release-signing
+      certum-cert-sha1: 45BC245CAEF017B93544E528F1C28A5E14C5E891
+    secrets:
+      CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+      CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
     permissions:
       contents: write
       # For the signed attestations.

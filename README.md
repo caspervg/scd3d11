@@ -35,11 +35,19 @@ SC4 changes to its software driver after a hardware driver fails one time, and s
 you installed SCD3D11, SCD3D11 changes it back on the next start. If SCD3D11 itself cannot start, it tells you why
 and SC4 stays in software mode. Start one time with `-d:DirectX` to try again.
 
+With [SC4 Options API](https://github.com/aspctt/sc4-options-api) installed, the renderer is chosen in its Graphic
+Options window, and SC4 asks for it at every start. DirectX 11 there is SCD3D11. Any other choice, Software and Legacy
+Hardware included, is left as it is, and after a failed start SCD3D11 is tried again at the next one. SC4 Options API
+also leaves SC4GraphicsOptions out, so the doctor no longer reads `SC4GraphicsOptions.ini` then.
+
 If you keep plugins outside `Documents\SimCity 4`, pass `-UserDir:` and **quote it**. SC4 splits an unquoted value at
 the first space, silently loads the wrong plugin folder, and falls back to its built-in DirectX driver.
 
 To check that it is active, start the game and open `SCD3D11.log` in the `Logs` folder next to the plugins folder
 (normally `Documents\SimCity 4\Logs\SCD3D11.log`). Its `adapter:` line names the GPU in use.
+
+`SCD3D11.dll` is signed with a Certum code signing certificate. Its Properties window in Windows shows the signer as
+"Open Source Developer Casper Van Gheluwe".
 
 Each release is built by GitHub Actions, and the archive, `SCD3D11.dll` and the debug symbols beside it all carry a
 signed build attestation. To check a download with the [GitHub CLI](https://cli.github.com):
@@ -50,7 +58,8 @@ gh attestation verify SCD3D11-<version>.zip --repo caspervg/scd3d11 --deny-self-
 
 The same command works on `SCD3D11.dll` — the file that sits in your plugins folder — and on `SCD3D11.pdb`. The
 command names the workflow that produced the file: it is the shared, reviewed [attested build workflow](https://github.com/memo33/sc4-dll-actions)
-that our [CI](.github/workflows/cmake.yml) calls, pinned to an exact commit there. If the workflow it reports is not
+that our [CI](.github/workflows/cmake.yml) calls, pinned to an exact commit. For now that is a commit of
+[our fork](https://github.com/caspervg/sc4-dll-actions/tree/feat/certum-signing), which adds the Certum signature. If the workflow it reports is not
 that one, do not install the download.
 
 ## Uninstalling
@@ -98,6 +107,10 @@ Cheats, typed in SC4's cheat box (Ctrl+X):
 
 SCD3D11 implements SC4's native windowed and exclusive-fullscreen modes. Add `-Borderless` (or scvk's `-b` or
 `-FullscreenMode:Borderless`) to get a monitor-sized borderless window instead. It needs no `-f`, and wins over `-w`.
+
+With SC4 Options API installed, its Graphic Options window picks fullscreen, borderless or windowed, and `Borderless`
+stands aside. A new screen size or window mode chosen there takes effect at once, without a restart. A window too large
+for the screen with its frame waits for the next start, where SC4 makes it full screen.
 
 On systems with both an integrated and a discrete GPU, SCD3D11 renders on the high-performance GPU. Set `GPU=default`
 to use the adapter Windows picks instead. The doctor's `GPUs in this machine:` line in `SCD3D11.log` numbers every GPU
@@ -194,6 +207,7 @@ Included in the `vendor` folder:
 * [gzcom-dll](https://github.com/nsgomez/gzcom-dll) (LGPLv2.1) — registers the graphics implementation with the game.
 * [sc4-dll-utilities](https://github.com/0xC0000054/sc4-dll-utilities) (LGPLv2.1) — game version detection and
   reading `SCD3D11.ini`.
+* [SC4 Options API](https://github.com/aspctt/sc4-options-api) headers (LGPLv2.1) — its renderer choice.
 * [Windows Implementation Library](https://github.com/microsoft/wil) (MIT) — used by sc4-dll-utilities.
 * [xxHash](https://github.com/Cyan4973/xxHash) (BSD 2-Clause) — fingerprints geometry for the upload cache.
 * [ReShade](https://github.com/crosire/reshade) add-on API headers (BSD 3-Clause) — the [ReShade](#reshade) integration.
