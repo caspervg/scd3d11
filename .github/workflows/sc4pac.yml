@@ -22,7 +22,7 @@ jobs:
     concurrency: sc4pac-caspervg-scd3d11
 
     steps:
-    - uses: caspervg/sc4pac-release-action@30b16568d674bca53675e98778405c8a0ddc4e56 # v1.1.0
+    - uses: caspervg/sc4pac-release-action@cfe7e6f3f135fc594a6ed6fc034e4c47ebef9690 # v1.2.0
       with:
         channel: sebamarynissen/simtropolis-channel
         asset-id: caspervg-scd3d11
