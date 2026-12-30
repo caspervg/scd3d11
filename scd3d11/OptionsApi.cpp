@@ -71,4 +71,33 @@ namespace nSCD3D11::OptionsApi {
 		return chosen;
 	}
 
+	std::optional<OptionsAPIWindowMode> WindowMode() {
+		cIGZFrameWork *const framework = RZGetFrameWork();
+		cIGZCOM *const com = framework != nullptr ? framework->GetCOMObject() : nullptr;
+		cIOptionsAPIScreen *screen = nullptr;
+		// GZCOM hands the object back through an untyped pointer to the interface asked for.
+		if (com == nullptr || !com->GetClassObject(GZCLSID_cOptionsAPIScreen, GZIID_cIOptionsAPIScreen,
+		                                           reinterpret_cast<void **>(&screen))) {
+			return std::nullopt;
+		}
+		uint32_t const version = screen->GetVersion();
+		OptionsAPIWindowMode const mode = screen->GetWindowMode();
+		screen->Release();
+
+		static bool logged = false;
+		if (!logged) {
+			logged = true;
+			Log(LogCategory::Window, "SC4 Options API window mode: %s (screen interface version %u)",
+			    mode == OptionsAPIWindowMode::Fullscreen ? "fullscreen"
+			    : mode == OptionsAPIWindowMode::Borderless ? "borderless"
+			    : mode == OptionsAPIWindowMode::Windowed ? "windowed" : "unknown", version);
+		}
+		// A newer contract's value. SCD3D11 then decides as it would without the plugin.
+		if (mode != OptionsAPIWindowMode::Fullscreen && mode != OptionsAPIWindowMode::Borderless &&
+		    mode != OptionsAPIWindowMode::Windowed) {
+			return std::nullopt;
+		}
+		return mode;
+	}
+
 }

@@ -11,6 +11,9 @@
 #pragma once
 
 #include <OptionsAPIRenderer.h>
+#include <OptionsAPIScreen.h>
+
+#include <optional>
 
 namespace nSCD3D11::OptionsApi {
 
@@ -27,6 +30,12 @@ namespace nSCD3D11::OptionsApi {
 	// when it asked for nothing (a -d switch picks the driver then) or when its answer is one this
 	// SCD3D11 does not know. Logged the first time.
 	OptionsAPIRenderer ChosenRenderer();
+
+	// The window mode chosen in SC4 Options API, which then decides in place of Borderless in SCD3D11.ini.
+	// Borderless is a window without a frame covering the main monitor, and Windowed only comes with a
+	// windowed mode from SC4, as with -w. Empty when the plugin is not installed or its answer is one this
+	// SCD3D11 does not know. Read again each time, since the plugin keeps it in a file. Logged the first time.
+	std::optional<OptionsAPIWindowMode> WindowMode();
 
 	// A renderer as the Graphic Options window names it, such as DirectX 11. Inline, so the doctor's
 	// tests can use it without the game.
