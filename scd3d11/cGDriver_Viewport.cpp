@@ -403,6 +403,7 @@ namespace nSCD3D11 {
 
 		DestroyD3D11Context(recoveringDevice);
 		presentationMode = requestedPresentationMode;
+		borderlessOutput.SetRenderSize(mode.width, mode.height);
 
 		bool const windowed = presentationMode == PresentationMode::Windowed;
 		RECT const monitorRectangle = PrimaryMonitorRectangle();
@@ -414,9 +415,7 @@ namespace nSCD3D11 {
 			                        ? WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN
 			                        : WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
 		DWORD const extendedStyle = windowed ? WS_EX_APPWINDOW | WS_EX_WINDOWEDGE : WS_EX_APPWINDOW;
-		RECT windowRectangle = presentationMode == PresentationMode::BorderlessFullscreen
-			                       ? monitorRectangle
-			                       : RECT{0, 0, static_cast<LONG>(mode.width), static_cast<LONG>(mode.height)};
+		RECT windowRectangle{0, 0, static_cast<LONG>(mode.width), static_cast<LONG>(mode.height)};
 		if (windowed && !AdjustWindowRectEx(&windowRectangle, style, FALSE, extendedStyle)) {
 			Log(LogCategory::Initialization, "AdjustWindowRectEx failed (Win32 error %lu)", ::GetLastError());
 			SetLastError(DriverError::CREATE_CONTEXT_FAIL);
@@ -465,6 +464,15 @@ namespace nSCD3D11 {
 			    windowY, windowRectangle.right - windowRectangle.left, windowRectangle.bottom - windowRectangle.top,
 			    static_cast<unsigned long>(style));
 		}
+		HWND const output = presentationMode == PresentationMode::BorderlessFullscreen
+			                    ? borderlessOutput.Create(window, monitorRectangle)
+			                    : window;
+		if (output == nullptr) {
+			Log(LogCategory::Window, "creating borderless output failed (Win32 error %lu)", ::GetLastError());
+			DestroyD3D11Context(recoveringDevice);
+			SetLastError(DriverError::CREATE_CONTEXT_FAIL);
+			return;
+		}
 		ThumbnailFocusGuard::Install(window);
 		lastPresentResult = S_OK;
 		lastFullscreenState = FALSE;
@@ -481,7 +489,7 @@ namespace nSCD3D11 {
 		// buffers never have to keep their contents. Exclusive fullscreen keeps the legacy effect.
 		bool const flipModel = preferFlipModel && presentationMode != PresentationMode::ExclusiveFullscreen;
 		swapChainDescription.BufferCount = flipModel ? 2 : 1;
-		swapChainDescription.OutputWindow = window;
+		swapChainDescription.OutputWindow = output;
 		swapChainDescription.Windowed = TRUE;
 		swapChainDescription.SwapEffect = flipModel ? DXGI_SWAP_EFFECT_FLIP_DISCARD : DXGI_SWAP_EFFECT_DISCARD;
 		allowTearing = flipModel && Settings::Get().tearing && TearingSupported();
@@ -567,7 +575,7 @@ namespace nSCD3D11 {
 		Microsoft::WRL::ComPtr<IDXGIFactory> factory;
 		if (SUCCEEDED(d3dDevice.As(&dxgiDevice)) && SUCCEEDED(dxgiDevice->GetAdapter(&adapter)) &&
 		    SUCCEEDED(adapter->GetParent(IID_PPV_ARGS(&factory)))) {
-			factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+			factory->MakeWindowAssociation(output, DXGI_MWA_NO_ALT_ENTER);
 		}
 		DXGI_ADAPTER_DESC adapterDescription{};
 		if (adapter && SUCCEEDED(adapter->GetDesc(&adapterDescription))) {
@@ -769,10 +777,11 @@ namespace nSCD3D11 {
 		                             : WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
 		DWORD const extendedStyle = windowed ? WS_EX_APPWINDOW | WS_EX_WINDOWEDGE : WS_EX_APPWINDOW;
 		RECT const monitor = PrimaryMonitorRectangle();
-		RECT bounds = mode == PresentationMode::BorderlessFullscreen
-			              ? monitor
-			              : RECT{monitor.left, monitor.top, monitor.left + static_cast<LONG>(width),
-			                     monitor.top + static_cast<LONG>(height)};
+		// The game window has the render size in every mode. Borderless scales it in the output window.
+		RECT bounds{monitor.left, monitor.top, monitor.left + static_cast<LONG>(width),
+		            monitor.top + static_cast<LONG>(height)};
+		// Before the move, so that the window procedure reports the new size to SC4.
+		borderlessOutput.SetRenderSize(width, height);
 		if (windowed) {
 			RECT frame{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
 			if (!AdjustWindowRectEx(&frame, style, FALSE, extendedStyle)) {
@@ -807,6 +816,13 @@ namespace nSCD3D11 {
 
 		ReleaseBackBufferTargets();
 
+		HWND const output = mode == PresentationMode::BorderlessFullscreen ? borderlessOutput.Create(window, monitor)
+		                                                                   : window;
+		if (output == nullptr) {
+			Log(LogCategory::Window, "creating borderless output failed (Win32 error %lu)", ::GetLastError());
+			return false;
+		}
+
 		// The swap chain SetVideoMode would make for the mode: the flip model for a window or borderless unless
 		// FlipModel=off, and the legacy effect for exclusive fullscreen. A swap chain keeps its swap effect and
 		// its tearing flag, so a change of either takes a new one on the same device.
@@ -820,7 +836,8 @@ namespace nSCD3D11 {
 			LogHRESULT(LogCategory::SwapChain, "IDXGISwapChain::GetDesc", result);
 			return false;
 		}
-		bool const keepsSwapChain = flipModel == (description.SwapEffect == DXGI_SWAP_EFFECT_FLIP_DISCARD) &&
+		bool const keepsSwapChain = description.OutputWindow == output &&
+		                            flipModel == (description.SwapEffect == DXGI_SWAP_EFFECT_FLIP_DISCARD) &&
 		                            ((description.Flags ^ flags) & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) == 0;
 		if (keepsSwapChain) {
 			result = swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, flags);
@@ -836,6 +853,7 @@ namespace nSCD3D11 {
 				LogHRESULT(LogCategory::SwapChain, "IDXGISwapChain::GetParent", result);
 				return false;
 			}
+			description.OutputWindow = output;
 			description.BufferDesc.Width = width;
 			description.BufferDesc.Height = height;
 			description.BufferDesc.RefreshRate = DXGI_RATIONAL{0, 0};
@@ -862,10 +880,13 @@ namespace nSCD3D11 {
 				NoteDeviceLoss(result);
 				return false;
 			}
-			factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+			factory->MakeWindowAssociation(output, DXGI_MWA_NO_ALT_ENTER);
 			Log(LogCategory::SwapChain, "new %s swap chain for the screen change",
 			    description.SwapEffect == DXGI_SWAP_EFFECT_FLIP_DISCARD ? "flip model" : "legacy");
 		}
+
+		// The swap chain no longer draws into an output window that is not wanted.
+		if (output == window) BorderlessOutput::Destroy(window);
 
 		if (mode == PresentationMode::ExclusiveFullscreen) {
 			DXGI_MODE_DESC targetMode = description.BufferDesc;
@@ -1044,7 +1065,8 @@ namespace nSCD3D11 {
 			raiseWindowAfterPresent = false;
 			HWND const window = static_cast<HWND>(windowHandle);
 			RECT const monitor = PrimaryMonitorRectangle();
-			BOOL const raised = SetWindowPos(window, HWND_TOP, monitor.left, monitor.top, monitor.right - monitor.left,
+			HWND const output = BorderlessOutput::Window(window);
+			BOOL const raised = SetWindowPos(output, HWND_TOP, monitor.left, monitor.top, monitor.right - monitor.left,
 			                                 monitor.bottom - monitor.top, SWP_SHOWWINDOW | SWP_NOACTIVATE);
 			BOOL const foreground = SetForegroundWindow(window);
 			Log(LogCategory::Window, "%p raised after first present (z-order %s, foreground %s)", window,

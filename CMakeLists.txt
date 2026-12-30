@@ -303,6 +303,9 @@ if (BUILD_TESTING)
             tests/VideoModeUtilsTest.cpp
             scd3d11/VideoModeUtils.cpp)
 
+    scd3d11_add_test(BorderlessOutputTest
+            tests/BorderlessOutputTest.cpp)
+
     scd3d11_add_test(ViewportCullTest
             tests/ViewportCullTest.cpp
             scd3d11/ViewportCull.cpp)

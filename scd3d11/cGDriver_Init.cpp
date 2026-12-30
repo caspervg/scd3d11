@@ -231,7 +231,12 @@ namespace nSCD3D11 {
 		// windowHandle is only assigned once CreateWindowExA returns.
 		bool const current = driver != nullptr && (driver->windowHandle == window || driver->windowHandle == nullptr);
 		LogWindowMessage(window, current, message, wParam, lParam);
-		if (current) ThumbnailFocusGuard::NoteWindowMessage(message, wParam);
+		if (current) {
+			ThumbnailFocusGuard::NoteWindowMessage(message, wParam);
+			if (driver->presentationMode == PresentationMode::BorderlessFullscreen) {
+				lParam = driver->borderlessOutput.GameCoordinates(window, message, wParam, lParam);
+			}
+		}
 
 		WNDPROC procedure = driver == nullptr ? nullptr : reinterpret_cast<WNDPROC>(driver->windowProcedure);
 		if (procedure != nullptr) {
@@ -365,6 +370,7 @@ namespace nSCD3D11 {
 		segmentRefills = segmentRefillDiscards = 0;
 		StopRenderWatchdog();
 		DestroyD3D11Context();
+		BorderlessOutput::Unregister();
 		UnregisterClassA(kWindowClassName, GetModuleHandleA(nullptr));
 		videoModes.clear();
 		videoModeCount = 0;
@@ -474,6 +480,7 @@ namespace nSCD3D11 {
 		// talking to a destroyed one.
 		if (windowHandle != nullptr && !preserveResources) {
 			Log(LogCategory::Window, "%p destroying driver window", windowHandle);
+			BorderlessOutput::Destroy(static_cast<HWND>(windowHandle));
 			DestroyWindow(static_cast<HWND>(windowHandle));
 			windowHandle = nullptr;
 		}
