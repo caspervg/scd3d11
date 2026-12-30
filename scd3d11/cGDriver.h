@@ -857,6 +857,8 @@ namespace nSCD3D11 {
 		HRESULT CreateBackBufferTargets(uint32_t width, uint32_t height);
 
 		HRESULT ResizeBackBufferIfNeeded();
+		// Releases everything sized like the back buffer, before the swap chain resizes or goes.
+		void ReleaseBackBufferTargets();
 		void FlushFrame();
 
 		// The listed mode of a size, full screen or windowed. -1 when it is not listed.

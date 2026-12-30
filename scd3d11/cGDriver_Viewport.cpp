@@ -262,6 +262,21 @@ namespace nSCD3D11 {
 		return S_OK;
 	}
 
+	void cGDriver::ReleaseBackBufferTargets() {
+		// Clear every direct context binding before releasing backbuffer views.
+		// This covers state a frame callback may have installed outside SCD3D11's caches.
+		d3dContext->ClearState();
+		InvalidateD3D11StateCache();
+		depthStencilView.Reset();
+		depthShaderView.Reset();
+		stencilShaderView.Reset();
+		depthStencilTexture.Reset();
+		renderTargetViewSrgb.Reset();
+		renderTargetView.Reset();
+		backBufferTexture.Reset();
+		swapChainBuffer.Reset();
+	}
+
 	HRESULT cGDriver::ResizeBackBufferIfNeeded() {
 		if (!swapChain || windowHandle == nullptr) {
 			return E_POINTER;
@@ -296,18 +311,7 @@ namespace nSCD3D11 {
 		Log(LogCategory::SwapChain, "resizing swap chain buffers from %dx%d to %ux%u", windowWidth, windowHeight, width,
 		    height);
 
-		// Clear every direct context binding before releasing backbuffer views.
-		// This covers state a frame callback may have installed outside SCD3D11's caches.
-		d3dContext->ClearState();
-		InvalidateD3D11StateCache();
-		depthStencilView.Reset();
-		depthShaderView.Reset();
-		stencilShaderView.Reset();
-		depthStencilTexture.Reset();
-		renderTargetViewSrgb.Reset();
-		renderTargetView.Reset();
-		backBufferTexture.Reset();
-		swapChainBuffer.Reset();
+		ReleaseBackBufferTargets();
 
 		HRESULT result = TakeInjectedFault(FAULT_RESIZE);
 		if (SUCCEEDED(result)) result = swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, swapChainFlags);
@@ -801,17 +805,7 @@ namespace nSCD3D11 {
 			return false;
 		}
 
-		// Let go of the back buffer and everything sized like it, every binding first, as a resize does.
-		d3dContext->ClearState();
-		InvalidateD3D11StateCache();
-		depthStencilView.Reset();
-		depthShaderView.Reset();
-		stencilShaderView.Reset();
-		depthStencilTexture.Reset();
-		renderTargetViewSrgb.Reset();
-		renderTargetView.Reset();
-		backBufferTexture.Reset();
-		swapChainBuffer.Reset();
+		ReleaseBackBufferTargets();
 
 		// The swap chain SetVideoMode would make for the mode: the flip model for a window or borderless unless
 		// FlipModel=off, and the legacy effect for exclusive fullscreen. A swap chain keeps its swap effect and
