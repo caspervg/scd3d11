@@ -46,6 +46,9 @@ the first space, silently loads the wrong plugin folder, and falls back to its b
 To check that it is active, start the game and open `SCD3D11.log` in the `Logs` folder next to the plugins folder
 (normally `Documents\SimCity 4\Logs\SCD3D11.log`). Its `adapter:` line names the GPU in use.
 
+`SCD3D11.dll` is signed with a Certum code signing certificate. Its Properties window in Windows shows the signer as
+"Open Source Developer Casper Van Gheluwe".
+
 Each release is built by GitHub Actions, and the archive, `SCD3D11.dll` and the debug symbols beside it all carry a
 signed build attestation. To check a download with the [GitHub CLI](https://cli.github.com):
 
@@ -55,7 +58,8 @@ gh attestation verify SCD3D11-<version>.zip --repo caspervg/scd3d11 --deny-self-
 
 The same command works on `SCD3D11.dll` — the file that sits in your plugins folder — and on `SCD3D11.pdb`. The
 command names the workflow that produced the file: it is the shared, reviewed [attested build workflow](https://github.com/memo33/sc4-dll-actions)
-that our [CI](.github/workflows/cmake.yml) calls, pinned to an exact commit there. If the workflow it reports is not
+that our [CI](.github/workflows/cmake.yml) calls, pinned to an exact commit. For now that is a commit of
+[our fork](https://github.com/caspervg/sc4-dll-actions/tree/feat/certum-signing), which adds the Certum signature. If the workflow it reports is not
 that one, do not install the download.
 
 ## Uninstalling
@@ -203,6 +207,7 @@ Included in the `vendor` folder:
 * [gzcom-dll](https://github.com/nsgomez/gzcom-dll) (LGPLv2.1) — registers the graphics implementation with the game.
 * [sc4-dll-utilities](https://github.com/0xC0000054/sc4-dll-utilities) (LGPLv2.1) — game version detection and
   reading `SCD3D11.ini`.
+* [SC4 Options API](https://github.com/aspctt/sc4-options-api) headers (LGPLv2.1) — its renderer choice.
 * [Windows Implementation Library](https://github.com/microsoft/wil) (MIT) — used by sc4-dll-utilities.
 * [xxHash](https://github.com/Cyan4973/xxHash) (BSD 2-Clause) — fingerprints geometry for the upload cache.
 * [ReShade](https://github.com/crosire/reshade) add-on API headers (BSD 3-Clause) — the [ReShade](#reshade) integration.
