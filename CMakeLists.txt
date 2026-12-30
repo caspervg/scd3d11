@@ -43,7 +43,10 @@ endif ()
 set(GZCOM_DIR "${PROJECT_SOURCE_DIR}/vendor/gzcom-dll/gzcom-dll")
 set(SC4_DLL_UTILITIES_DIR "${PROJECT_SOURCE_DIR}/vendor/sc4-dll-utilities/sc4-dll-utilities")
 set(WIL_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/vendor/wil/include")
-foreach (required "${GZCOM_DIR}/include" "${SC4_DLL_UTILITIES_DIR}/include" "${WIL_INCLUDE_DIR}/wil")
+# The headers SC4 Options API shares with renderers, also a submodule. Only include/ is used.
+set(SC4_OPTIONS_API_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/vendor/sc4-options-api/include")
+foreach (required "${GZCOM_DIR}/include" "${SC4_DLL_UTILITIES_DIR}/include" "${WIL_INCLUDE_DIR}/wil"
+        "${SC4_OPTIONS_API_INCLUDE_DIR}")
     if (NOT EXISTS "${required}")
         message(FATAL_ERROR "Missing ${required}. Initialize submodules with: git submodule update --init")
     endif ()
@@ -78,6 +81,7 @@ target_include_directories(scd3d11_common INTERFACE
         "${PROJECT_SOURCE_DIR}/scd3d11"
         "${PROJECT_SOURCE_DIR}/scd3d11/ext"
         "${PROJECT_SOURCE_DIR}/vendor/xxhash"
+        "${SC4_OPTIONS_API_INCLUDE_DIR}"
 )
 target_link_libraries(scd3d11_common INTERFACE sc4_dll_utilities)
 
@@ -135,6 +139,7 @@ set(SCD3D11_DRIVER_SOURCES
         scd3d11/Diagnostics.cpp
         scd3d11/Doctor.cpp
         scd3d11/DoctorScan.cpp
+        scd3d11/OptionsApi.cpp
         scd3d11/SCD3D11Service.cpp
         scd3d11/Settings.cpp
         scd3d11/TextureUploadUtils.cpp
@@ -162,9 +167,12 @@ add_custom_command(
         scd3d11/cGDriver_FrameRate.cpp scd3d11/cGDriver_LiveShadows.cpp
         COMMENT "Compiling the shaders"
         VERBATIM)
-list(APPEND SCD3D11_DRIVER_SOURCES "${SCD3D11_SHADER_HEADER}")
+# Only this target runs the command. Two targets that list the header as a source run it at the same time
+# with the Visual Studio generator.
+add_custom_target(SCD3D11Shaders DEPENDS "${SCD3D11_SHADER_HEADER}")
 
 add_library(SCD3D11 SHARED scd3d11/SCD3D11.def ${SCD3D11_DRIVER_SOURCES})
+add_dependencies(SCD3D11 SCD3D11Shaders)
 
 # Stamped into the DLL's version resource. CI passes the release tag, e.g. v1.2.0 or v1.2.0-rc1.
 # Not SCD3D11_VERSION: project() already defines that as an empty variable, which would shadow the cache entry.
@@ -295,6 +303,9 @@ if (BUILD_TESTING)
             tests/VideoModeUtilsTest.cpp
             scd3d11/VideoModeUtils.cpp)
 
+    scd3d11_add_test(BorderlessOutputTest
+            tests/BorderlessOutputTest.cpp)
+
     scd3d11_add_test(ViewportCullTest
             tests/ViewportCullTest.cpp
             scd3d11/ViewportCull.cpp)
@@ -311,6 +322,7 @@ if (BUILD_TESTING)
     # Drives a real cGDriver on a hidden window. Built from source instead of reusing the DLL objects:
     # the test must not see NDEBUG, and cGDriver's layout depends on it.
     scd3d11_add_test(cGDriverTest tests/cGDriverTest.cpp ${SCD3D11_DRIVER_SOURCES})
+    add_dependencies(cGDriverTest SCD3D11Shaders)
     target_include_directories(cGDriverTest PRIVATE ${SCD3D11_DRIVER_INCLUDES})
     # Enables the fault injection points the tests use.
     target_compile_definitions(cGDriverTest PRIVATE SCD3D11_TESTING)

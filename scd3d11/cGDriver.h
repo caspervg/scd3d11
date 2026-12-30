@@ -28,6 +28,7 @@
 #include <wrl/client.h>
 #include <cRZUnknown.h>
 #include "cIGZGDriver.h"
+#include "BorderlessOutput.h"
 #include "D3D11Conversions.h"
 #include "FrameLimiter.h"
 #include "GeometryCache.h"
@@ -39,6 +40,7 @@
 #include "ext/cIGZGDriverLightingExtension.h"
 #include "ext/cIGZGDriverVertexBufferExtension.h"
 #include "ext/cIGZGSnapshotExtension.h"
+#include <OptionsAPIScreen.h>
 
 namespace nSCD3D11 {
 	// Append-only vertex and index buffers for shadow casters whose geometry
@@ -147,6 +149,7 @@ namespace nSCD3D11 {
 			public cIGZGDriverVertexBufferExtension,
 			public cIGZGSnapshotExtension,
 			public cIGZGAsyncSnapshotExtension,
+			public cIOptionsAPIScreenDriver,
 			public cRZUnknown {
 		friend struct cGDriverTestAccess;
 
@@ -309,12 +312,15 @@ namespace nSCD3D11 {
 		bool exclusiveFullscreenPending = false;
 		ULONGLONG nextFullscreenAttempt = 0;
 		bool presentationPaused = false;
+		// ApplyScreen is restyling the window and the swap chain. Flush skips its frame until it is done.
+		bool changingScreen = false;
 		// Borderless: raise the window after the first frame it presents, so the taskbar drops behind it.
 		bool raiseWindowAfterPresent = false;
 		Microsoft::WRL::ComPtr<ID3D11Device> d3dDevice;
 		Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3dContext;
 		Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain;
 		PresentationMode presentationMode;
+		BorderlessOutput borderlessOutput;
 		// Off with FlipModel=off.
 		bool preferFlipModel;
 		UINT swapChainFlags;
@@ -859,7 +865,15 @@ namespace nSCD3D11 {
 		HRESULT CreateBackBufferTargets(uint32_t width, uint32_t height);
 
 		HRESULT ResizeBackBufferIfNeeded();
+		// Releases everything sized like the back buffer, before the swap chain resizes or goes.
+		void ReleaseBackBufferTargets();
 		void FlushFrame();
+
+		// The listed mode of a size, full screen or windowed. -1 when it is not listed.
+		int32_t FindVideoMode(uint32_t width, uint32_t height, bool fullscreen) const;
+		// Restyles and moves the window for a presentation mode and gives the swap chain buffers of a size,
+		// for ApplyScreen. Returns whether everything went through.
+		bool ChangeScreen(PresentationMode mode, uint32_t width, uint32_t height);
 
 		bool RecoverD3D11Device();
 
@@ -1334,6 +1348,13 @@ namespace nSCD3D11 {
 		virtual bool EndCopy(uint32_t ticket, uint8_t *pixels, uint32_t capacity, uint32_t timeoutMs) override;
 
 		virtual void CancelCopy(uint32_t ticket) override;
+
+	public:
+		// cIOptionsAPIScreenDriver: SC4 Options API changes the screen size and window mode through it while
+		// the game runs. In cGDriver_Viewport.cpp.
+		virtual uint32_t GetVersion() override;
+
+		virtual bool ApplyScreen(uint32_t width, uint32_t height, OptionsAPIWindowMode mode) override;
 
 	public:
 		virtual void EnableLighting(bool) override;

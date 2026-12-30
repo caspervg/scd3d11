@@ -11,6 +11,7 @@
 #include "cGDriver.h"
 #include "Diagnostics.h"
 #include "Doctor.h"
+#include "OptionsApi.h"
 #include "SCD3D11Service.h"
 #include "Settings.h"
 #include "ThumbnailFocusGuard.h"
@@ -230,7 +231,12 @@ namespace nSCD3D11 {
 		// windowHandle is only assigned once CreateWindowExA returns.
 		bool const current = driver != nullptr && (driver->windowHandle == window || driver->windowHandle == nullptr);
 		LogWindowMessage(window, current, message, wParam, lParam);
-		if (current) ThumbnailFocusGuard::NoteWindowMessage(message, wParam);
+		if (current) {
+			ThumbnailFocusGuard::NoteWindowMessage(message, wParam);
+			if (driver->presentationMode == PresentationMode::BorderlessFullscreen) {
+				lParam = driver->borderlessOutput.GameCoordinates(window, message, wParam, lParam);
+			}
+		}
 
 		WNDPROC procedure = driver == nullptr ? nullptr : reinterpret_cast<WNDPROC>(driver->windowProcedure);
 		if (procedure != nullptr) {
@@ -301,7 +307,13 @@ namespace nSCD3D11 {
 
 		initialized = true;
 		Log(LogCategory::Initialization, "initialized with %d display modes", videoModeCount);
-		if (Settings::Get().borderless) {
+		// SC4 Options API asks SC4 for the window mode chosen in its Graphic Options window itself, and SetVideoMode
+		// takes Borderless from it, so SCD3D11.ini's Borderless stands aside.
+		if (OptionsApi::Installed()) {
+			if (Settings::Get().borderless) {
+				Log(LogCategory::Initialization, "borderless: SC4 Options API is installed, so its window mode is used");
+			}
+		} else if (Settings::Get().borderless) {
 			// Borderless needs no -f, so switch SC4 to full screen before it picks its screen mode.
 			cIGZGraphicSystemPtr graphics;
 			if (graphics && !graphics->IsFullScreenMode()) {
@@ -358,6 +370,7 @@ namespace nSCD3D11 {
 		segmentRefills = segmentRefillDiscards = 0;
 		StopRenderWatchdog();
 		DestroyD3D11Context();
+		BorderlessOutput::Unregister();
 		UnregisterClassA(kWindowClassName, GetModuleHandleA(nullptr));
 		videoModes.clear();
 		videoModeCount = 0;
@@ -467,6 +480,7 @@ namespace nSCD3D11 {
 		// talking to a destroyed one.
 		if (windowHandle != nullptr && !preserveResources) {
 			Log(LogCategory::Window, "%p destroying driver window", windowHandle);
+			BorderlessOutput::Destroy(static_cast<HWND>(windowHandle));
 			DestroyWindow(static_cast<HWND>(windowHandle));
 			windowHandle = nullptr;
 		}
