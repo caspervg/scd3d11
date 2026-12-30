@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <cfloat>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <functional>
@@ -1183,6 +1184,71 @@ namespace nSCD3D11 {
 			d.stencilShaderView.Reset();
 		}
 
+		// BATDepthShift moves draws of prerendered models toward the camera by a distance in metres, and no
+		// others.
+		void BATDepthShiftMovesPaintedDepth() {
+			if (d.depthStencilFormat != DXGI_FORMAT_D24_UNORM_S8_UINT) return;
+			auto const depth = [&] {
+				std::vector<uint8_t> const texels = Read(d.depthStencilTexture.Get(), 0, 4);
+				uint8_t const *texel = texels.data() + (static_cast<size_t>(d.windowWidth) + 1) * 4;
+				return static_cast<double>(texel[0] | texel[1] << 8 | texel[2] << 16) / 0xffffff;
+			};
+			auto const filter = [&](int32_t mode) {
+				d.TexParameter(0, 0, mode);
+				d.TexParameter(0, 1, mode);
+			};
+			// 100 m of depth. The camera looks at a ground whose up axis (column 1) leans toward it.
+			float const projection[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -0.02f, 0, 0, 0, 0, 1};
+			float const modelView[16]{1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+			d.MatrixMode(1);
+			d.LoadMatrix(projection);
+			d.MatrixMode(0);
+			d.LoadMatrix(modelView);
+			d.SetViewport();
+			d.Enable(kGDCapability_DepthTest);
+			d.DepthFunc(7);
+			d.DepthMask(true);
+			d.TexStage(0);
+			d.Enable(kGDCapability_Texture2D);
+			uint32_t const texture = static_cast<uint32_t>(d.CreateTexture(1, 4, 4, 1, 0));
+			d.SetTexture(texture, 0);
+
+			filter(0);
+			DrawFull();
+			double const unshifted = depth();
+			std::vector<uint8_t> const constants = UploadedConstants();
+			d.SetPaintedDepthShift(10.0f);
+			DrawFull();
+			// Within Depth16's steps.
+			assert(std::fabs(unshifted - depth() - 0.1) < 0.0001);
+			filter(1);
+			DrawFull();
+			assert(depth() == unshifted);
+			filter(0);
+			d.SetPaintedDepthShift(0.0f);
+			DrawFull();
+			assert(depth() == unshifted);
+			assert(UploadedConstants() == constants);
+
+			// SC4's 2D camera looks straight on.
+			d.LoadIdentity();
+			DrawFull();
+			double const flat = depth();
+			d.SetPaintedDepthShift(10.0f);
+			DrawFull();
+			assert(depth() == flat);
+
+			d.SetPaintedDepthShift(0.0f);
+			d.MatrixMode(1);
+			d.LoadIdentity();
+			d.MatrixMode(0);
+			d.Disable(kGDCapability_DepthTest);
+			d.DeleteTextures(1, &texture);
+			d.Disable(kGDCapability_Texture2D);
+			filter(1);
+			d.TexParameter(0, 1, 6);
+		}
+
 		struct DeviceEvents {
 			cGDriver *driver;
 			int destroys = 0;
@@ -1654,6 +1720,7 @@ namespace nSCD3D11 {
 			NonMipmapMinFiltersSampleOnlyTheBaseLevel();
 			BoundTextureViewsFollowTextureChanges();
 			MarksPaintedPixels();
+			BATDepthShiftMovesPaintedDepth();
 			RecoversFromDeviceLoss();
 			GeometryCacheStaysBounded();
 			GeometryCacheTrimsWhenAddressSpaceRunsLow();

@@ -818,12 +818,19 @@ float4 PSMain(PSInput input) : SV_TARGET
 			++frameStats.drawConstantUploads;
 		}
 
-		// Setters mark the groups of constants they change. The only other inputs are bound textures and
-		// whether the vertex format carries normals, which can change without a setter and are compared
-		// here instead. Only dirty groups are refreshed and compared with what was last uploaded.
+		// Setters mark the groups of constants they change. The only other inputs are bound textures,
+		// whether the vertex format carries normals, and BATDepthShift's shift. They can change without a
+		// setter and are compared here instead. Only dirty groups are refreshed and compared with what was
+		// last uploaded.
 		bool const fullRefresh = constantBufferCache.size() != sizeof(DriverConstants);
 		uint32_t dirty = fullRefresh ? CONSTANTS_ALL : constantsDirty;
 		if (flagInputs != constantsFlagInputs) dirty |= CONSTANTS_HEADER;
+		// Orthographic views tilted onto the ground only, not SC4's 2D camera. Draws without depth writes
+		// move too, or a second pass over a model would end up behind it.
+		float const *const projection = matrices[PROJECTION];
+		bool const tiltedView = projection[11] == 0.0f && std::fabs(matrices[MODEL_VIEW][6]) > 0.001f;
+		float const depthShift = tiltedView && DrawsPaintedModel() ? paintedDepthShift : 0.0f;
+		if (depthShift != constantsDepthShift) dirty |= CONSTANTS_PROJECTION;
 		if (dirty != 0) {
 			++frameStats.stateRebuilds;
 			DriverConstants &constants = driverConstants;
@@ -842,7 +849,9 @@ float4 PSMain(PSInput input) : SV_TARGET
 				}
 			}
 			if (dirty & CONSTANTS_PROJECTION) {
-				memcpy(constants.projection, matrices[PROJECTION], sizeof(constants.projection));
+				memcpy(constants.projection, projection, sizeof(constants.projection));
+				// p[10] is depth per metre toward the camera. Only the depth moves, not the picture.
+				constants.projection[14] += projection[10] * depthShift;
 				// Snapshot the projection for the ReShade shadow uniforms. Not gated on lighting: SC4 bakes
 				// its lighting into vertex colours and leaves fixed-function lighting off for the city view,
 				// so waiting for a lit draw would never capture anything. RenderSceneEffects runs at the end
@@ -926,6 +935,7 @@ float4 PSMain(PSInput input) : SV_TARGET
 			}
 			constantsDirty = 0;
 			constantsFlagInputs = flagInputs;
+			constantsDepthShift = depthShift;
 		}
 
 		UINT const stride = sizeof(D3D11Vertex);

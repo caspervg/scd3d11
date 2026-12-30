@@ -27,14 +27,20 @@ namespace nSCD3D11 {
         appliedSamplers[0] = appliedSamplers[1] = nullptr;
     }
 
+    // A prerendered model's shading is painted into its texture. Their materials filter nearest without
+    // mipmaps, which True3D ones never do. Draws that use the stencil themselves are left alone.
+    bool cGDriver::DrawsPaintedModel() const {
+        return enabledCapabilities[kGDCapability_DepthTest] && !enabledCapabilities[kGDCapability_StencilTest] &&
+               textureStageEnabled[0] && boundTextures[0] != 0 &&
+               textureStages[0].magFilter == 0 && textureStages[0].minFilter == 0;
+    }
+
     bool cGDriver::ApplyRenderStates() {
         // With LiveShadows, a draw that writes depth also says in the stencil whether its pixels belong to
-        // a prerendered model, whose shading is painted into its texture. Their materials filter nearest
-        // without mipmaps, which True3D ones never do. Draws that use the stencil themselves are left alone.
+        // a prerendered model.
         bool const markPainted = stencilShaderView && !enabledCapabilities[kGDCapability_StencilTest] &&
                                  enabledCapabilities[kGDCapability_DepthTest] && depthWriteEnabled;
-        bool const painted = markPainted && textureStageEnabled[0] && boundTextures[0] != 0 &&
-                             textureStages[0].magFilter == 0 && textureStages[0].minFilter == 0;
+        bool const painted = markPainted && DrawsPaintedModel();
         int32_t const reference = !markPainted ? stencilReference : painted ? kPaintedStencilBit : 0;
         uint64_t const depthKey =
                 (static_cast<uint64_t>(markPainted) << 36) |

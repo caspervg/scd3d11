@@ -112,6 +112,8 @@ namespace nSCD3D11 {
 	                       constantsDirty(CONSTANTS_ALL),
 	                       drawConstantsDirty(true),
 	                       constantsFlagInputs(0),
+	                       paintedDepthShift(0.0f),
+	                       constantsDepthShift(0.0f),
 	                       extensionVertexCursor(0),
 	                       extensionVertexStart(0),
 	                       extensionVerticesLocked(false),

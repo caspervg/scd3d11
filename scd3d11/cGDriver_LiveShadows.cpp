@@ -94,7 +94,7 @@ cbuffer ShadowConstants : register(b0) {
 	float4 projection1; // p[13], p[14], map texel, opacity
 	float4 uvBounds;    // registry casters: u min, v min, u max, v max
 	float4 viewport;    // composite: target viewport x, y, width, height
-	float4 tone;        // composite: shadow colour
+	float4 tone;        // composite: shadow colour, w = how far BATDepthShift moved prerendered models
 	float4 sun;         // composite: direction light travels in view space, w = 1 / N.L of flat ground (0: all faces)
 	column_major float4x4 eyeToWorld; // composite: view space to world, for the terrain map
 	float4 terrainAxes; // composite: world xz to the map's along (xy) and across (zw) axes
@@ -192,11 +192,17 @@ float3 ViewPosition(int2 pixel, float depth) {
 	viewPosition.z = (depth * 2.0 - 1.0 - projection1.y) / projection0.z;
 	return viewPosition;
 }
+// The surface at a pixel, with a prerendered model back where it was before BATDepthShift.
+float3 ScenePosition(int2 pixel) {
+	float3 viewPosition = ViewPosition(pixel, sceneDepth.Load(int3(pixel, 0)));
+	if (tone.w != 0.0 && (sceneStencil.Load(int3(pixel, 0)).y & 0x80u) != 0u) viewPosition.z -= tone.w;
+	return viewPosition;
+}
 // Of the two neighbours along one axis, the one on the same surface: the
 // smaller depth step. Keeps silhouette edges from bending the normal.
 float3 SurfaceStep(int2 pixel, float3 centre, int2 axis) {
-	float3 forward = ViewPosition(pixel + axis, sceneDepth.Load(int3(pixel + axis, 0))) - centre;
-	float3 backward = centre - ViewPosition(pixel - axis, sceneDepth.Load(int3(pixel - axis, 0)));
+	float3 forward = ScenePosition(pixel + axis) - centre;
+	float3 backward = centre - ScenePosition(pixel - axis);
 	return abs(forward.z) < abs(backward.z) ? forward : backward;
 }
 // The terrain under a world position as SC4 draws it: the cell's two
@@ -224,9 +230,8 @@ float TerrainSurface(float2 xz, out float3 normal) {
 
 float4 CompositePS(float4 position : SV_POSITION) : SV_TARGET {
 	int2 pixel = int2(position.xy);
-	float depth = sceneDepth.Load(int3(pixel, 0));
-	if (depth >= 0.999999) discard;
-	float3 viewPosition = ViewPosition(pixel, depth);
+	if (sceneDepth.Load(int3(pixel, 0)) >= 0.999999) discard;
+	float3 viewPosition = ScenePosition(pixel);
 	bool terrainMap = terrainShade.x != 0.0;
 	float3 world = mul(eyeToWorld, float4(viewPosition, 1.0)).xyz;
 	// Beyond the city's edge lies SC4's backdrop, below the terrain and so
@@ -1903,6 +1908,7 @@ float4 CompositePS(float4 position : SV_POSITION) : SV_TARGET {
         composite.projection1[3] =
             (liveShadowToneValid ? liveShadowStrength : kFallbackShadowOpacity) * daylight;
         if (liveShadowToneValid) std::memcpy(composite.tone, liveShadowColour, sizeof(liveShadowColour));
+        composite.tone[3] = paintedDepthShift;
         std::memcpy(composite.sun, shadowDirection, sizeof(shadowDirection));
         // N.L of flat ground: the sun's elevation. The camera estimate assumes
         // SC4's 45 degrees.
