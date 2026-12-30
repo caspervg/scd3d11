@@ -107,6 +107,7 @@ Cheats, typed in SC4's cheat box (Ctrl+X):
 
 SCD3D11 implements SC4's native windowed and exclusive-fullscreen modes. Add `-Borderless` (or scvk's `-b` or
 `-FullscreenMode:Borderless`) to get a monitor-sized borderless window instead. It needs no `-f`, and wins over `-w`.
+A resolution below the screen's own size is scaled up to fill the screen.
 
 With SC4 Options API installed, its Graphic Options window picks fullscreen, borderless or windowed, and `Borderless`
 stands aside. A new screen size or window mode chosen there takes effect at once, without a restart. A window too large
