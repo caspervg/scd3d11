@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <OptionsAPIRenderer.h>
+
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -108,9 +110,13 @@ namespace nSCD3D11::Doctor {
 		std::string exePath;
 		std::string compatibilityLayerUser;
 		std::string compatibilityLayerAllUsers;
-		// SC4GraphicsOptions.ini by lower-case key, when SC4GraphicsOptions.dll is loaded. A key the
-		// INI lacks is absent.
+		// SC4GraphicsOptions.ini by lower-case key, when SC4GraphicsOptions.dll is loaded and SC4 Options
+		// API does not leave it out. A key the INI lacks is absent.
 		std::optional<std::map<std::string, std::string>> graphicsOptions;
+		// SC4 Options API is installed, and the renderer it asked SC4 for at this start. None when it asked
+		// for nothing, as with a -d switch.
+		bool optionsApi = false;
+		OptionsAPIRenderer chosenRenderer = OptionsAPIRenderer::None;
 		// -UserDir names a folder that does not exist.
 		bool userDirMissing = false;
 		// The screen modes Windows offers, and the screen size.
@@ -169,12 +175,12 @@ namespace nSCD3D11::Doctor {
 	std::string LargestSizes(std::vector<Size> modes);
 
 	// Called at the end of cGDriver::Init, just before SC4 picks its screen mode. Full screen without a
-	// size from -r or SC4GraphicsOptions gets the screen's own size. So does a size the screen lacks, or a
-	// window too large for the desktop, and the report says why.
+	// size from -r, SC4GraphicsOptions or SC4 Options API gets the screen's own size. So does a size the
+	// screen lacks, or a window too large for the desktop, and the report says why.
 	void CheckRequestedScreenMode();
 
 	// Called at the end of cGDriver::Init. SC4 stays on its software driver after one failed start. This
-	// makes SCD3D11 the default again, one time for each failure.
+	// makes SCD3D11 the default again, one time for each failure, unless the player chose software.
 	void LeaveSoftwareMode();
 	// Called when Direct3D 11 does not start, with its HRESULT, so the report can say why. A failure in
 	// SetVideoMode is fatal: SC4 closes and goes to its software driver, so the player gets a message now.
